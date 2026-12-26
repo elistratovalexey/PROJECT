@@ -130,6 +130,8 @@ jobs:
         with: { distribution: 'temurin', java-version: '17' }
       - name: Install JS deps
         run: cd mobile && npm install --no-audit --no-fund
+      - name: Install extra Expo packages
+        run: cd mobile && npx --yes expo install expo-build-properties @react-native-async-storage/async-storage
       - name: Align Expo SDK versions
         continue-on-error: true
         run: cd mobile && npx --yes expo install --fix
