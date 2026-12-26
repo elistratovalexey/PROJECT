@@ -2,7 +2,7 @@ const repo = require('./repo');
 const sched = require('./scheduler');
 const sync = require('./sync');
 const { STAGES, ROLES, COLS } = require('./schema');
-const DEFAULTS = { sync_mode: 'off', sync_user: '', sync_root: 'ProjectManager', sync_folder: '', sync_interval: '15', device_name: '' };
+const DEFAULTS = { basa_dir: 'BasaProject', sync_mode: 'off', sync_user: '', sync_root: 'ProjectManager', sync_folder: '', sync_interval: '15', device_name: '' };
 
 async function settings(d) {
   const o = {};
@@ -120,9 +120,22 @@ function createApi(opts) {
       await repo.setMeta(d, 'sync_status', 'принято ' + r.applied + ', отправлено ' + r.pushed);
       return r;
     }
+    if (method === 'basa.refresh') {
+      if (!opts.basaRefresh) throw new Error('Чтение базы недоступно на этой платформе');
+      return opts.basaRefresh();
+    }
+    if (method === 'basa.project') {
+      if (!opts.basaProject) throw new Error('Чтение базы недоступно');
+      const ds = await opts.basaProject(args.id);
+      return { dataset: ds, plan: sched.plan(ds) };
+    }
+    if (method === 'update.check') return require('./updater').check(opts.version || '0.0.0');
+    if (method === 'update.install') {
+      if (!opts.updateInstall) throw new Error('Установка обновления недоступна');
+      return opts.updateInstall(args);
+    }
     if (method === 'plan') return sched.plan(await dataset(d, args.id));
     if (method === 'conflicts') return conflictsAll(d);
-    if (method === 'seed') return seed(d, dev);
     const m = /^([a-z]+)\.(list|save|del)$/.exec(method);
     if (m && COLS[m[1]]) {
       const e = m[1];

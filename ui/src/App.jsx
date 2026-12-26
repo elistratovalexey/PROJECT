@@ -4,23 +4,23 @@ const D = 86400000;
 const t0 = (s) => new Date(s + 'T00:00:00Z').getTime();
 
 function Gantt({ plan }) {
-  if (!plan || !plan.tasks || !plan.tasks.length) return <div className="card">Задач пока нет</div>;
+  if (!plan || !plan.tasks || !plan.tasks.length) return <div className="card">В проекте нет работ (plan_fact пуст)</div>;
   const ts = plan.tasks;
   const min = Math.min(...ts.map((t) => t0(t.level_start)));
   const max = Math.max(...ts.map((t) => t0(t.level_end)), t0(plan.deadline));
   const days = Math.max(1, Math.round((max - min) / D) + 1);
-  const W = Math.max(760, days * 13), RH = 24, L = 250, H = ts.length * RH + 30;
+  const W = Math.max(760, days * 13), RH = 24, L = 260, H = ts.length * RH + 30;
   const x = (s) => L + ((t0(s) - min) / D) * ((W - L) / days);
   return (
     <div className="card" style={{ overflowX: 'auto' }}>
-      <b>Диаграмма Ганта</b> — красный: критический путь, пунктир: жёсткий срок
+      <b>Диаграмма Ганта</b> — красный: критический путь, пунктир: срок проекта
       <svg width={W} height={H}>
         <line x1={x(plan.deadline)} y1={0} x2={x(plan.deadline)} y2={H} stroke="#b91c1c" strokeDasharray="5 4" />
         {ts.map((t, i) => {
           const y = i * RH + 16, a = x(t.level_start), b = x(t.level_end) + (W - L) / days;
           return (
             <g key={t.id}>
-              <text x={4} y={y + 14} fontSize="12">{t.name.slice(0, 32)}</text>
+              <text x={4} y={y + 14} fontSize="12">{t.name.slice(0, 34)}</text>
               <rect x={a} y={y + 3} width={Math.max(3, b - a)} height={RH - 9} rx="3" fill={t.critical ? '#dc2626' : '#2563eb'}>
                 <title>{t.stage_ru + ' | ' + t.level_start + ' → ' + t.level_end + ' | резерв ' + t.slack + ' дн.'}</title>
               </rect>
@@ -34,125 +34,76 @@ function Gantt({ plan }) {
 }
 
 export default function App() {
-  const [tab, setTab] = useState('projects');
+  const [tab, setTab] = useState('plan');
   const [meta, setMeta] = useState({ stages: {}, roles: {} });
   const [projects, setProjects] = useState([]);
-  const [tasks, setTasks] = useState([]);
-  const [resources, setResources] = useState([]);
-  const [assigns, setAssigns] = useState([]);
-  const [plan, setPlan] = useState(null);
-  const [conflicts, setConflicts] = useState([]);
-  const [cfg, setCfg] = useState({ sync_mode: 'off', sync_user: '', sync_root: 'ProjectManager', sync_folder: '', sync_interval: '15', device_name: '' });
+  const [pid, setPid] = useState('');
+  const [data, setData] = useState(null);
+  const [cfg, setCfg] = useState({ basa_dir: 'BasaProject', sync_mode: 'off', sync_user: '', sync_root: 'ProjectManager', sync_folder: '', sync_interval: '15', device_name: '' });
   const [secret, setSecret] = useState('');
-  const [pid, setPid] = useState(null);
+  const [upd, setUpd] = useState(null);
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
 
-  const run = async (fn) => { try { setErr(''); await fn(); } catch (e) { setErr(e.message); } };
-  const reload = async () => {
-    const p = await call('projects.list'); setProjects(p);
-    setResources(await call('resources.list'));
-    setAssigns(await call('assignments.list'));
-    const id = pid || (p.length ? p[0].id : null);
-    if (id) { setPid(id); setTasks(await call('tasks.list', { project_id: id })); setPlan(await call('plan', { id })); }
-  };
-  const openProject = async (id) => run(async () => { setPid(id); setTasks(await call('tasks.list', { project_id: id })); setPlan(await call('plan', { id })); });
-
-  useEffect(() => {
-    run(async () => { setMeta(await call('meta')); setCfg(await call('settings.get')); await reload(); });
-    window.pm.on('pm:tab', (t) => setTab(t));
-    window.pm.on('pm:sync', (r) => { setMsg('Синхронизация: принято ' + r.applied + ', отправлено ' + r.pushed); run(reload); });
-    window.pm.on('pm:error', (e) => setErr(e));
-  }, []);
-  useEffect(() => { if (tab === 'people') run(async () => setConflicts(await call('conflicts'))); }, [tab]);
-
-  const F = ({ onSubmit, children }) => (
-    <form className="row" onSubmit={(e) => { e.preventDefault(); const fd = Object.fromEntries(new FormData(e.target)); run(async () => { await onSubmit(fd); e.target.reset(); }); }}>{children}</form>
-  );
-  const tree = (parent = null, depth = 0) => projects.filter((p) => (p.parent_id || null) === parent).map((p) => (
-    <div key={p.id} style={{ paddingLeft: depth * 16, marginTop: 4 }}>
-      <button className={p.id === pid ? 'primary' : ''} onClick={() => openProject(p.id)}>{p.name}</button>
-      <span className="muted"> срок {p.deadline} · приоритет {p.priority} </span>
-      <button onClick={() => run(async () => { await call('projects.del', { id: p.id }); await reload(); })}>✕</button>
-      {tree(p.id, depth + 1)}
-    </div>
-  ));
+  const run = async (fn) => { setBusy(true); setErr(''); try { await fn(); } catch (e) { setErr(e.message); } finally { setBusy(false); } };
   const persist = async () => {
-    const payload = { sync_mode: cfg.sync_mode, sync_user: cfg.sync_user, sync_root: cfg.sync_root, sync_folder: cfg.sync_folder, sync_interval: cfg.sync_interval, device_name: cfg.device_name };
+    const payload = { basa_dir: cfg.basa_dir, sync_mode: cfg.sync_mode, sync_user: cfg.sync_user, sync_root: cfg.sync_root, sync_folder: cfg.sync_folder, sync_interval: cfg.sync_interval, device_name: cfg.device_name };
     if (secret) payload.secret = secret;
     await call('settings.set', payload);
     setCfg(await call('settings.get'));
   };
-  const saveCfg = async () => run(async () => { await persist(); setSecret(''); setMsg('Настройки сохранены на этом устройстве'); });
+  const refresh = () => run(async () => {
+    await persist();
+    const r = await call('basa.refresh');
+    setProjects(r.projects);
+    setMsg('База загружена: проектов ' + r.projects.length + ' (' + Math.round(r.size / 1024) + ' КБ)');
+    const id = pid || (r.projects[0] && r.projects[0].id);
+    if (id) { setPid(id); setData(await call('basa.project', { id })); }
+  });
+  const open = (id) => run(async () => { setPid(id); setData(await call('basa.project', { id })); });
+
+  useEffect(() => { run(async () => { setMeta(await call('meta')); setCfg(await call('settings.get')); }); }, []);
+  useEffect(() => { if (projects.length && !data) open(pid || projects[0].id); }, [projects]);
+
+  const plan = data && data.plan, ds = data && data.dataset;
+  const checkUpdate = () => run(async () => { setUpd(await call('update.check')); });
+  const installUpdate = () => run(async () => { const r = await call('update.install', upd); setMsg(r.message); });
 
   return (
     <>
       <header>
         <b>Project Manager v{meta.version}</b>
-        {[['projects', 'Проекты и задачи'], ['plan', 'План и сроки'], ['people', 'Люди и пересечения'], ['settings', 'Синхронизация']].map(([k, t]) => (
+        <select value={pid} onChange={(e) => open(e.target.value)} style={{ minWidth: 260 }}>
+          {!projects.length && <option value="">— проекты не загружены —</option>}
+          {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+        <button className="primary" onClick={refresh} disabled={busy}>Обновить из облака</button>
+        <button onClick={checkUpdate} disabled={busy}>Обновление через GitHub</button>
+        {[['plan', 'План и сроки'], ['works', 'Работы'], ['people', 'Люди'], ['settings', 'Настройки']].map(([k, t]) => (
           <button key={k} className={tab === k ? 'primary' : ''} onClick={() => setTab(k)}>{t}</button>
         ))}
-        <button onClick={() => run(async () => { await call('seed'); await reload(); })}>Демо-данные</button>
-        <button onClick={() => run(async () => { const r = await call('sync.now'); setMsg('Принято ' + r.applied + ', отправлено ' + r.pushed); await reload(); })}>Синхронизировать</button>
       </header>
       <main>
         {err && <div className="card err">Ошибка: {err}</div>}
         {msg && <div className="card ok">{msg}</div>}
-
-        {tab === 'projects' && (
-          <>
-            <div className="card">
-              <b>Проекты (дерево)</b>
-              <F onSubmit={async (f) => { await call('projects.save', { row: { name: f.name, start_date: f.start_date, deadline: f.deadline, priority: Number(f.priority || 5), parent_id: f.parent_id || null } }); await reload(); }}>
-                <input name="name" placeholder="Название" required />
-                <input name="start_date" type="date" required />
-                <input name="deadline" type="date" required />
-                <input name="priority" type="number" min="0" max="10" defaultValue="5" style={{ width: 70 }} />
-                <select name="parent_id"><option value="">— корневой —</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
-                <button className="primary">Создать</button>
-              </F>
-              {tree()}
+        {upd && (
+          <div className="card">
+            <b>Обновление через GitHub</b>
+            <p>Установлено: {upd.current} · В релизе: {upd.version} {upd.has_update ? <span className="crit">— доступно обновление</span> : <span className="ok">— версия актуальна</span>}</p>
+            {upd.notes && <pre style={{ whiteSpace: 'pre-wrap', fontSize: 12 }}>{upd.notes}</pre>}
+            <div className="row">
+              {upd.has_update && <button className="primary" onClick={installUpdate}>Скачать и запустить установщик</button>}
+              <button onClick={() => setUpd(null)}>Скрыть</button>
             </div>
-            {pid && (
-              <div className="card">
-                <b>Задачи</b>
-                <F onSubmit={async (f) => { await call('tasks.save', { row: { project_id: pid, name: f.name, stage: f.stage, duration_days: Number(f.duration_days), not_before: f.not_before || null } }); await openProject(pid); }}>
-                  <input name="name" placeholder="Задача" required />
-                  <select name="stage">{Object.entries(meta.stages).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
-                  <input name="duration_days" type="number" min="1" defaultValue="5" style={{ width: 80 }} />
-                  <input name="not_before" type="date" title="не ранее" />
-                  <button className="primary">Добавить</button>
-                </F>
-                <table><thead><tr><th>Задача</th><th>Этап</th><th>Дн.</th><th>Исполнители</th><th></th></tr></thead><tbody>
-                  {tasks.map((t) => (
-                    <tr key={t.id}><td>{t.name}</td><td>{meta.stages[t.stage]}</td><td>{t.duration_days}</td>
-                      <td>{assigns.filter((a) => a.task_id === t.id).map((a) => ((resources.find((r) => r.id === a.resource_id) || {}).name || '?') + ' (' + a.units + ')').join(', ')}</td>
-                      <td><button onClick={() => run(async () => { await call('tasks.del', { id: t.id }); await openProject(pid); })}>✕</button></td></tr>
-                  ))}
-                </tbody></table>
-                <F onSubmit={async (f) => { await call('assignments.save', { row: { task_id: f.task_id, resource_id: f.resource_id, units: Number(f.units) } }); await openProject(pid); }}>
-                  <select name="task_id">{tasks.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
-                  <select name="resource_id">{resources.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
-                  <input name="units" type="number" step="0.1" min="0.1" max="2" defaultValue="1" style={{ width: 70 }} />
-                  <button>Назначить</button>
-                </F>
-                <F onSubmit={async (f) => { await call('deps.save', { row: { pred_id: f.pred_id, succ_id: f.succ_id, type: f.type, lag: Number(f.lag || 0) } }); await openProject(pid); }}>
-                  <select name="pred_id">{tasks.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
-                  <select name="type"><option>FS</option><option>SS</option><option>FF</option><option>SF</option></select>
-                  <select name="succ_id">{tasks.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
-                  <input name="lag" type="number" defaultValue="0" style={{ width: 70 }} />
-                  <button>Связать</button>
-                </F>
-              </div>
-            )}
-          </>
+          </div>
         )}
 
         {tab === 'plan' && plan && (
           <>
             <div className="card">
-              <b>{plan.project.name}</b><br />
-              Финиш (CPM): {plan.finish_cpm} · с учётом людей: <b>{plan.finish_leveled}</b> · срок: {plan.deadline} ·{' '}
+              <b>{plan.project.name}</b> <span className="muted">источник: {ds.source}</span><br />
+              Старт: {plan.start_date} · Финиш (CPM): {plan.finish_cpm} · с учётом людей: <b>{plan.finish_leveled}</b> · срок: {plan.deadline} ·{' '}
               {plan.deficit_days > 0 ? <span className="crit">опоздание {plan.deficit_days} дн.</span> : <span className="ok">в срок</span>}
             </div>
             <Gantt plan={plan} />
@@ -165,76 +116,53 @@ export default function App() {
           </>
         )}
 
-        {tab === 'people' && (
+        {tab === 'works' && ds && (
+          <div className="card"><b>Работы проекта (plan_fact)</b>
+            <table><thead><tr><th>Работа</th><th>Вид</th><th>Подпроект</th><th>Начало</th><th>Окончание</th><th>Дн.</th><th>%</th><th>Ответственный</th><th>Статус</th></tr></thead><tbody>
+              {ds.tasks.map((t) => <tr key={t.id}><td>{t.name}</td><td>{t.work_type}</td><td>{t.subproject}</td><td>{t.start_plan || ''}</td><td>{t.end_plan || ''}</td><td>{t.duration_days}</td><td>{t.progress}</td><td>{t.responsible}</td><td>{t.status}</td></tr>)}
+            </tbody></table>
+            <p className="muted">Связей: {ds.deps.length}. Данные читаются из базы, изменения вносятся в программе «База».</p>
+          </div>
+        )}
+
+        {tab === 'people' && ds && (
           <>
-            <div className="card"><b>Люди и отделы</b>
-              <F onSubmit={async (f) => { await call('resources.save', { row: { name: f.name, role: f.role, department: f.department, capacity: Number(f.capacity || 1) } }); await reload(); }}>
-                <input name="name" placeholder="ФИО" required />
-                <select name="role">{Object.entries(meta.roles).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
-                <input name="department" placeholder="Отдел" />
-                <input name="capacity" type="number" step="0.25" min="0.25" defaultValue="1" style={{ width: 80 }} />
-                <button className="primary">Добавить</button>
-              </F>
-              <table><thead><tr><th>Имя</th><th>Специализация</th><th>Отдел</th><th>Ёмкость</th><th></th></tr></thead><tbody>
-                {resources.map((r) => <tr key={r.id}><td>{r.name}</td><td>{meta.roles[r.role]}</td><td>{r.department}</td><td>{r.capacity}</td>
-                  <td><button onClick={() => run(async () => { await call('resources.del', { id: r.id }); await reload(); })}>✕</button></td></tr>)}
+            <div className="card"><b>Ответственные</b>
+              <table><thead><tr><th>Имя</th><th>Специализация</th><th>Должность</th></tr></thead><tbody>
+                {ds.resources.map((r) => <tr key={r.id}><td>{r.name}</td><td>{meta.roles[r.role]}</td><td>{r.department}</td></tr>)}
               </tbody></table>
             </div>
-            <div className="card"><b>Пересечения проектов</b>
-              <table><thead><tr><th>Дата</th><th>Кто</th><th>Роль</th><th>Загрузка</th><th>Ёмкость</th><th>Работы</th></tr></thead><tbody>
-                {conflicts.map((c, i) => <tr key={i}><td>{c.date}</td><td>{c.resource}</td><td>{c.role}</td><td className="crit">{c.load.toFixed(2)}</td><td>{c.capacity}</td><td>{c.items.join('; ')}</td></tr>)}
+            <div className="card"><b>Пересечения по людям</b>
+              <table><thead><tr><th>Дата</th><th>Кто</th><th>Загрузка</th><th>Ёмкость</th><th>Работы</th></tr></thead><tbody>
+                {(plan ? plan.conflicts : []).map((c, i) => <tr key={i}><td>{c.date}</td><td>{c.name}</td><td className="crit">{c.units.toFixed(2)}</td><td>{c.capacity}</td><td>{c.tasks.join('; ')}</td></tr>)}
               </tbody></table>
-              {!conflicts.length && <p className="ok">Пересечений нет.</p>}
+              {plan && !plan.conflicts.length && <p className="ok">Пересечений нет.</p>}
             </div>
           </>
         )}
 
         {tab === 'settings' && (
           <div className="card">
-            <b>Синхронизация через Облако Mail</b>
-            <p className="muted">Данные хранятся локально, в облако уходят только журналы изменений. Пароль сохраняется только на этом устройстве и в облако не передаётся.</p>
+            <b>Облако Mail</b>
             <div className="row">
-              <label>Способ:</label>
-              <select value={cfg.sync_mode} onChange={(e) => setCfg({ ...cfg, sync_mode: e.target.value })}>
-                <option value="off">Выключена</option>
-                <option value="webdav">Облако Mail по WebDAV</option>
-                <option value="folder">Папка облака на этом компьютере</option>
-              </select>
+              <label>Логин (почта):</label>
+              <input style={{ minWidth: 260 }} value={cfg.sync_user} onChange={(e) => setCfg({ ...cfg, sync_user: e.target.value })} placeholder="name@mail.ru" />
+              <label>Пароль внешнего приложения:</label>
+              <input type="password" style={{ minWidth: 200 }} value={secret} onChange={(e) => setSecret(e.target.value)} placeholder={cfg.has_secret ? 'сохранён' : 'из Mail ID'} />
+            </div>
+            <div className="row">
+              <label>Папка базы проектов:</label>
+              <input value={cfg.basa_dir} onChange={(e) => setCfg({ ...cfg, basa_dir: e.target.value })} />
+              <label>Папка наших данных:</label>
+              <input value={cfg.sync_root} onChange={(e) => setCfg({ ...cfg, sync_root: e.target.value })} />
               <label>Имя устройства:</label>
-              <input value={cfg.device_name} onChange={(e) => setCfg({ ...cfg, device_name: e.target.value })} placeholder="HOME-SERVER2" />
+              <input value={cfg.device_name} onChange={(e) => setCfg({ ...cfg, device_name: e.target.value })} />
             </div>
-            {cfg.sync_mode === 'webdav' && (
-              <>
-                <div className="row">
-                  <label>Логин (почта):</label>
-                  <input style={{ minWidth: 280 }} value={cfg.sync_user} onChange={(e) => setCfg({ ...cfg, sync_user: e.target.value })} placeholder="name@mail.ru" />
-                  <label>Пароль внешнего приложения:</label>
-                  <input type="password" style={{ minWidth: 220 }} value={secret} onChange={(e) => setSecret(e.target.value)} placeholder={cfg.has_secret ? 'сохранён' : 'из настроек Mail ID'} />
-                </div>
-                <div className="row">
-                  <label>Папка в облаке:</label>
-                  <input value={cfg.sync_root} onChange={(e) => setCfg({ ...cfg, sync_root: e.target.value })} />
-                  <label>Интервал, мин:</label>
-                  <input type="number" min="0" style={{ width: 80 }} value={cfg.sync_interval} onChange={(e) => setCfg({ ...cfg, sync_interval: e.target.value })} />
-                </div>
-                <p className="muted">Пароль: Mail ID → Безопасность → «Пароли для внешних приложений». Обычный пароль почты не подходит; WebDAV зависит от тарифа Облака.</p>
-              </>
-            )}
-            {cfg.sync_mode === 'folder' && (
-              <div className="row">
-                <label>Папка:</label>
-                <input style={{ minWidth: 420 }} value={cfg.sync_folder} onChange={(e) => setCfg({ ...cfg, sync_folder: e.target.value })} placeholder="/home/user/Облако Mail/ProjectManager" />
-                <label>Интервал, мин:</label>
-                <input type="number" min="0" style={{ width: 80 }} value={cfg.sync_interval} onChange={(e) => setCfg({ ...cfg, sync_interval: e.target.value })} />
-              </div>
-            )}
             <div className="row">
-              <button className="primary" onClick={saveCfg}>Сохранить</button>
-              <button onClick={() => run(async () => { await persist(); await call('sync.check'); setMsg('Облако доступно, настройки сохранены'); })}>Проверить подключение</button>
-              <button onClick={() => run(async () => { const r = await call('sync.now'); setMsg('Принято ' + r.applied + ', отправлено ' + r.pushed); await reload(); })}>Синхронизировать сейчас</button>
+              <button className="primary" onClick={() => run(async () => { await persist(); setSecret(''); setMsg('Настройки сохранены'); })}>Сохранить</button>
+              <button onClick={refresh}>Загрузить базу проектов</button>
             </div>
-            <p className="muted">Последняя синхронизация: {cfg.last_sync || 'ещё не было'} {cfg.sync_status ? '· ' + cfg.sync_status : ''}</p>
-            <p className="muted">Устройство: {meta.device}</p>
+            <p className="muted">База читается из {'{папка}'}/projects.db.gz (программа «База»). Пароль хранится только на этом устройстве.</p>
           </div>
         )}
       </main>

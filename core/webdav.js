@@ -46,6 +46,11 @@ function createWebDAV(cfg) {
       }
       return Array.from(new Set(out));
     },
+    async getBinary(name) {
+      const r = await req('GET', name);
+      if (!r.ok) throw err('Чтение ' + name, r);
+      return new Uint8Array(await r.arrayBuffer());
+    },
     async get(name) { const r = await req('GET', name); if (r.status === 404) return ''; if (!r.ok) throw err('Чтение ' + name, r); return r.text(); },
     async put(name, text) { const r = await req('PUT', name, text, { 'Content-Type': 'application/json; charset=utf-8' }); if (![200, 201, 204].includes(r.status)) throw err('Запись ' + name, r); }
   };

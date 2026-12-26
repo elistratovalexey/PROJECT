@@ -5,6 +5,39 @@ const drv = require('./core/driver-node');
 const { createApi } = require('./core/api');
 const { createWebDAV } = require('./core/webdav');
 const repo = require('./core/repo');
+const zlib = require('zlib');
+const Database = require('better-sqlite3');
+const basa = require('./core/basa');
+const updater = require('./core/updater');
+let basaDb = null;
+function basaDriver() {
+  if (!basaDb) throw new Error('База проектов не загружена — нажмите «Обновить из облака»');
+  return { async all(sql, p) { return basaDb.prepare(sql).all(p || []); } };
+}
+async function basaRefresh() {
+  const s = await api('settings.get'); const sec = getSecret();
+  if (!s.sync_user || !sec) throw new Error('Заполните логин и пароль облака в настройках');
+  const dav = createWebDAV({ user: s.sync_user, pass: sec, root: s.basa_dir || 'BasaProject' });
+  const gz = await dav.getBinary('projects.db.gz');
+  const raw = zlib.gunzipSync(Buffer.from(gz));
+  const file = path.join(app.getPath('userData'), 'basa_projects.db');
+  if (basaDb) { basaDb.close(); basaDb = null; }
+  fs.writeFileSync(file, raw);
+  basaDb = new Database(file, { readonly: true, fileMustExist: true });
+  const projects = await basa.listProjects(basaDriver());
+  return { projects, size: raw.length, fetched: new Date().toISOString() };
+}
+async function basaProject(id) { return basa.readProject(basaDriver(), id); }
+async function updateInstall(info) {
+  const a = updater.pickAsset(info.assets || [], process.platform);
+  if (!a) throw new Error('В релизе нет файла для этой системы');
+  const r = await fetch(a.url);
+  if (!r.ok) throw new Error('Скачивание: HTTP ' + r.status);
+  const dest = path.join(app.getPath('downloads'), a.name);
+  fs.writeFileSync(dest, Buffer.from(await r.arrayBuffer()));
+  shell.openPath(dest);
+  return { saved: dest, message: 'Сохранено в «Загрузки»: ' + a.name + '. Закройте программу и завершите установку.' };
+}
 
 let win, api, driver, timer;
 const secretFile = () => path.join(app.getPath('userData'), 'secret.bin');
@@ -55,7 +88,7 @@ app.whenReady().then(async () => {
   fs.mkdirSync(app.getPath('userData'), { recursive: true });
   driver = drv.open(path.join(app.getPath('userData'), 'projects.db'));
   await repo.init(driver);
-  api = createApi({ driver, version: app.getVersion(), platform: 'desktop', getSecret, setSecret, makeStorage });
+  api = createApi({ driver, version: app.getVersion(), platform: 'desktop', getSecret, setSecret, makeStorage, basaRefresh, basaProject, updateInstall });
   ipcMain.handle('pm', async (e, msg) => {
     try {
       const data = await api(msg.method, msg.args);
