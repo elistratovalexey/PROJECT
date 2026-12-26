@@ -1,26 +1,24 @@
 {
   "name": "pm-desktop",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "Project Manager desktop",
+  "description": "Project Manager — настольное приложение",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "build:linux": "electron-builder --linux AppImage",
+    "postinstall": "electron-builder install-app-deps",
+    "build:linux": "electron-builder --linux AppImage deb",
     "build:win": "electron-builder --win nsis"
   },
+  "dependencies": { "better-sqlite3": "^11.8.1" },
   "devDependencies": { "electron": "^33.3.1", "electron-builder": "^25.1.8" },
   "build": {
     "appId": "ru.elistratov.projectmanager",
     "productName": "ProjectManager",
     "directories": { "output": "dist" },
-    "files": ["main.js", "package.json"],
-    "extraResources": [
-      { "from": "../backend", "to": "backend", "filter": ["src/**", "package.json", "node_modules/**"] },
-      { "from": "../frontend/dist", "to": "frontend/dist" },
-      { "from": "../VERSION", "to": "VERSION" }
-    ],
-    "linux": { "target": "AppImage", "category": "Office" },
+    "files": ["main.js", "preload.js", "core/**", "ui/**", "package.json"],
+    "asarUnpack": ["**/node_modules/better-sqlite3/**"],
+    "linux": { "target": ["AppImage", "deb"], "category": "Office", "artifactName": "ProjectManager-${version}.${ext}" },
     "win": { "target": "nsis" },
     "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true }
   }

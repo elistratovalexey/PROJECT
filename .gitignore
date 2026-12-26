@@ -1,12 +1,11 @@
 node_modules/
 dist/
-build/
-data/
+desktop/ui/
+desktop/core/
+mobile/core/
 *.db
 *.db-shm
 *.db-wal
-.env
-*.log
 .expo/
 android/
 ios/

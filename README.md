@@ -1,58 +1,32 @@
-# Project Manager — управление проектами, сроками и людьми
+# Project Manager 2.0 — настольное приложение, без сервера
 
 Репозиторий: https://github.com/elistratovalexey/PROJECT · Релизы: https://github.com/elistratovalexey/PROJECT/releases
 
-Мультиплатформенно: **Ubuntu/Windows** (браузер + Electron) и **Android** (Expo/React Native).
-Один backend (Node.js + SQLite), один REST API, три клиента.
+Ubuntu и Windows — окно (Electron), Android — приложение. Данные лежат локально на каждом устройстве,
+синхронизация — через папку в Облаке Mail. HTTP-сервер не используется.
+
+## Установка на Ubuntu
+```bash
+bash scripts/install-desktop.sh     # скачает AppImage из Releases, создаст ярлык
+project-manager                     # запуск окна
+```
+Из исходников: `bash scripts/dev.sh`.
+Старую серверную версию убрать: `bash scripts/uninstall-server.sh`.
+
+## Настройки синхронизации (вкладка «Синхронизация»)
+- Способ: «Облако Mail по WebDAV» или «Папка облака на этом компьютере».
+- Логин: почта Mail. Пароль: **пароль внешнего приложения** (Mail ID → Безопасность → Пароли для внешних приложений).
+- Папка в облаке: `ProjectManager`. Интервал автосинхронизации в минутах.
+- Пароль хранится только на устройстве: системное хранилище ОС на десктопе, SecureStore на Android.
+
+WebDAV-адрес: https://webdav.cloud.mail.ru. Доступ по WebDAV зависит от тарифа Облака; если он закрыт,
+используйте режим «папка» с клиентом Диск-О: или rclone.
+
+## Как устроена синхронизация
+Каждое устройство ведёт журнал операций и пишет только свой файл `ProjectManager/ops/<id>.jsonl`.
+Остальные устройства скачивают журналы и применяют операции (побеждает более поздняя правка, удаления — tombstone).
+Одновременная запись в один файл исключена.
 
 ## Возможности
-- Дерево проектов и подпроектов, жёсткие сроки (deadline), приоритеты.
-- 12 этапов: конструирование, заказ комплектующих (длинный/короткий срок), материалы,
-  изготовление, сборка, тестирование, транспортировка, монтаж, ПНР, ПО, акт сдачи.
-- Зависимости FS/SS/FF/SF с задержкой (lag), проверка циклов.
-- Люди и отделы: конструктор, слесарь, монтажник, закупщик, электронщик, программист, технолог.
-- **CPM** (критический путь, резервы) + **выравнивание ресурсов** (serial SGS, суточная ёмкость).
-- Пересечения проектов по людям и рекомендации «как успеть»: сверхурочные, доп. специалист,
-  сжатие критических задач (crashing), fast-track FS→SS, комбинированный сценарий — с расчётом выигрыша в днях.
-- Диаграмма Ганта, фиксация выровненного плана, демо-данные.
-
-## Установка (Ubuntu, самоустанавливающийся файл)
-```bash
-# вариант 1: из репозитория
-git clone https://github.com/elistratovalexey/PROJECT.git && cd PROJECT && ./install.sh
-# вариант 2: готовый .run из Releases
-chmod +x pm-*-linux.run && ./pm-*-linux.run
-```
-Управление: `pm start | stop | restart | status | logs | seed | update | version | uninstall`
-Интерфейс: http://localhost:3000
-
-## Windows
-Готовый `ProjectManager Setup *.exe` из Releases (backend запускается системной Node.js — установите Node 22 LTS).
-
-## Android
-`app-release.apk` из Releases; в приложении укажите адрес сервера `http://IP:3000`.
-Разработка: `cd mobile && npm install && npx expo start`.
-
-## Разработка
-```bash
-cd backend  && npm install && npm run seed && npm run dev     # API :3000
-cd frontend && npm install && npm run dev                     # UI  :5173 (proxy /api)
-bash scripts/make-selfextract.sh                              # собрать .run
-```
-
-## Релизы (автоматически)
-```bash
-git tag v1.0.0 && git push origin v1.0.0
-```
-GitHub Actions собирает AppImage, NSIS-установщик, .run и APK и публикует их в Releases.
-Обновление установленной копии: `pm update`.
-
-## Структура
-```
-backend/   API + планировщик (CPM, leveling, сценарии) + SQLite
-frontend/  React + Vite (Гант, дерево проектов, ресурсы, пересечения)
-desktop/   Electron + electron-builder (AppImage / NSIS)
-mobile/    Expo / React Native (Android)
-scripts/   update.sh, uninstall.sh, make-selfextract.sh
-```
-Лицензия: MIT.
+Дерево проектов, 12 этапов работ, зависимости FS/SS/FF/SF, люди и отделы, критический путь (CPM),
+выравнивание ресурсов, пересечения проектов, сценарии «успеть к сроку» с расчётом выигрыша в днях, диаграмма Ганта.
