@@ -113,7 +113,7 @@ function createApi(opts) {
     }
     if (method === 'sync.now') {
       const s = await settings(d);
-      if (s.sync_mode === 'off') throw new Error('Синхронизация выключена: выберите способ в настройках');
+      if (s.sync_mode === 'off') throw new Error('Синхронизация не настроена: вкладка «Синхронизация» → WebDAV → логин и пароль → «Сохранить»');
       const st = await opts.makeStorage(s, await opts.getSecret());
       const r = await sync.run(d, st, dev);
       await repo.setMeta(d, 'last_sync', new Date().toISOString());

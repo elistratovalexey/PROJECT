@@ -68,7 +68,8 @@ export default function App() {
           driver: d, platform: 'android', version: '2.0.0', getSecret, setSecret,
           makeStorage: async (st, sec) => {
             if (st.sync_mode !== 'webdav') throw new Error('На телефоне доступна синхронизация по WebDAV');
-            if (!st.sync_user || !sec) throw new Error('Заполните логин и пароль внешнего приложения');
+            if (!st.sync_user) throw new Error('Введите логин (почту Mail) и нажмите «Сохранить»');
+            if (!sec) throw new Error('Введите пароль внешнего приложения и нажмите «Сохранить»');
             return createWebDAV({ user: st.sync_user, pass: sec, root: st.sync_root || 'ProjectManager' });
           }
         });
@@ -89,13 +90,14 @@ export default function App() {
     if (p.length) setPlan(await api('plan', { id: (plan && plan.project.id) || p[0].id }));
   });
   const open = (id) => run(async () => { setPlan(await api('plan', { id })); setTab('plan'); });
-  const doSync = () => run(async () => { const r = await api('sync.now'); setMsg('Принято ' + r.applied + ', отправлено ' + r.pushed); await reload(); });
-  const saveCfg = () => run(async () => {
+  const persist = async () => {
     const payload = { sync_mode: cfg.sync_mode, sync_user: cfg.sync_user, sync_root: cfg.sync_root, sync_interval: cfg.sync_interval, device_name: cfg.device_name };
     if (secret) payload.secret = secret;
     await api('settings.set', payload);
-    setCfg(await api('settings.get')); setSecretState(''); setMsg('Настройки сохранены на устройстве');
-  });
+    setCfg(await api('settings.get'));
+  };
+  const doSync = () => run(async () => { await persist(); const r = await api('sync.now'); setMsg('Принято ' + r.applied + ', отправлено ' + r.pushed); setSecretState(''); await reload(); });
+  const saveCfg = () => run(async () => { await persist(); setSecretState(''); setMsg('Настройки сохранены на устройстве'); });
   useEffect(() => { if (api && tab === 'people') run(async () => setConflicts(await api('conflicts'))); }, [tab, api]);
 
   const tree = (parent = null, depth = 0) => projects.filter((p) => (p.parent_id || null) === parent).map((p) => (
@@ -169,8 +171,8 @@ export default function App() {
               <Text style={s.h2}>Облако Mail (WebDAV)</Text>
               <Text style={s.tiny}>Данные хранятся на устройстве, в облако уходят только изменения. Пароль — в защищённом хранилище Android.</Text>
               <View style={s.row}>
-                <TouchableOpacity style={[s.chip, cfg.sync_mode === 'off' && s.chipActive]} onPress={() => setCfg({ ...cfg, sync_mode: 'off' })}><Text style={s.chipText}>Выключена</Text></TouchableOpacity>
-                <TouchableOpacity style={[s.chip, cfg.sync_mode === 'webdav' && s.chipActive]} onPress={() => setCfg({ ...cfg, sync_mode: 'webdav' })}><Text style={s.chipText}>WebDAV</Text></TouchableOpacity>
+                <TouchableOpacity style={[s.chip, cfg.sync_mode === 'off' && s.chipActive]} onPress={() => { setCfg({ ...cfg, sync_mode: 'off' }); run(async () => { await api('settings.set', { sync_mode: 'off' }); setCfg(await api('settings.get')); }); }}><Text style={s.chipText}>Выключена</Text></TouchableOpacity>
+                <TouchableOpacity style={[s.chip, cfg.sync_mode === 'webdav' && s.chipActive]} onPress={() => { setCfg({ ...cfg, sync_mode: 'webdav' }); run(async () => { await api('settings.set', { sync_mode: 'webdav' }); setCfg(await api('settings.get')); }); }}><Text style={s.chipText}>WebDAV</Text></TouchableOpacity>
               </View>
               <Text style={s.small}>Логин (почта)</Text>
               <TextInput style={s.input} value={cfg.sync_user} onChangeText={(v) => setCfg({ ...cfg, sync_user: v })} autoCapitalize="none" placeholder="name@mail.ru" />
@@ -181,7 +183,7 @@ export default function App() {
               <Text style={s.small}>Имя устройства</Text>
               <TextInput style={s.input} value={cfg.device_name} onChangeText={(v) => setCfg({ ...cfg, device_name: v })} placeholder="Телефон" />
               <TouchableOpacity style={s.btn} onPress={saveCfg}><Text style={s.btnText}>Сохранить</Text></TouchableOpacity>
-              <TouchableOpacity style={[s.btn, s.grey]} onPress={() => run(async () => { await api('sync.check'); setMsg('Облако доступно'); })}><Text style={s.btnText}>Проверить подключение</Text></TouchableOpacity>
+              <TouchableOpacity style={[s.btn, s.grey]} onPress={() => run(async () => { await persist(); await api('sync.check'); setMsg('Облако доступно, настройки сохранены'); })}><Text style={s.btnText}>Проверить подключение</Text></TouchableOpacity>
               <TouchableOpacity style={[s.btn, s.grey]} onPress={doSync}><Text style={s.btnText}>Синхронизировать сейчас</Text></TouchableOpacity>
               <Text style={s.tiny}>Последняя: {cfg.last_sync || 'не было'} {cfg.sync_status || ''}</Text>
             </View>

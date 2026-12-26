@@ -77,12 +77,13 @@ export default function App() {
       {tree(p.id, depth + 1)}
     </div>
   ));
-  const saveCfg = async () => run(async () => {
+  const persist = async () => {
     const payload = { sync_mode: cfg.sync_mode, sync_user: cfg.sync_user, sync_root: cfg.sync_root, sync_folder: cfg.sync_folder, sync_interval: cfg.sync_interval, device_name: cfg.device_name };
     if (secret) payload.secret = secret;
     await call('settings.set', payload);
-    setCfg(await call('settings.get')); setSecret(''); setMsg('Настройки сохранены на этом устройстве');
-  });
+    setCfg(await call('settings.get'));
+  };
+  const saveCfg = async () => run(async () => { await persist(); setSecret(''); setMsg('Настройки сохранены на этом устройстве'); });
 
   return (
     <>
@@ -229,7 +230,7 @@ export default function App() {
             )}
             <div className="row">
               <button className="primary" onClick={saveCfg}>Сохранить</button>
-              <button onClick={() => run(async () => { await call('sync.check'); setMsg('Подключение к облаку в порядке'); })}>Проверить подключение</button>
+              <button onClick={() => run(async () => { await persist(); await call('sync.check'); setMsg('Облако доступно, настройки сохранены'); })}>Проверить подключение</button>
               <button onClick={() => run(async () => { const r = await call('sync.now'); setMsg('Принято ' + r.applied + ', отправлено ' + r.pushed); await reload(); })}>Синхронизировать сейчас</button>
             </div>
             <p className="muted">Последняя синхронизация: {cfg.last_sync || 'ещё не было'} {cfg.sync_status ? '· ' + cfg.sync_status : ''}</p>
