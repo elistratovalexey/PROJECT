@@ -1,0 +1,83 @@
+name: build-and-release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: cd backend && npm install --no-audit --no-fund
+      - name: Smoke-test planner
+        run: |
+          cd backend
+          node src/seed.js
+          node -e "const s=require('./src/scheduler');const p=s.plan(1);console.log('finish:',p.finish_leveled,'deficit:',p.deficit_days);if(!p.tasks.length)process.exit(1)"
+  desktop:
+    needs: test
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: cd backend && npm install --omit=dev --no-audit --no-fund
+      - run: cd frontend && npm install --no-audit --no-fund && npm run build
+      - run: cd desktop && npm install --no-audit --no-fund
+      - name: Build Linux
+        if: matrix.os == 'ubuntu-latest'
+        run: cd desktop && npx electron-builder --linux AppImage --publish never
+      - name: Build Windows
+        if: matrix.os == 'windows-latest'
+        run: cd desktop && npx electron-builder --win nsis --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.os }}
+          path: |
+            desktop/dist/*.AppImage
+            desktop/dist/*.exe
+  selfextract:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/make-selfextract.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: selfextract, path: dist/*.run }
+  android:
+    needs: test
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - uses: actions/setup-java@v4
+        with: { distribution: 'temurin', java-version: '17' }
+      - run: cd mobile && npm install --no-audit --no-fund
+      - run: cd mobile && npx expo prebuild -p android --no-install
+      - run: cd mobile/android && chmod +x gradlew && ./gradlew assembleRelease --no-daemon
+      - uses: actions/upload-artifact@v4
+        with: { name: android, path: mobile/android/app/build/outputs/apk/release/*.apk }
+  release:
+    needs: [desktop, selfextract, android]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: artifacts }
+      - uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            artifacts/**/*.AppImage
+            artifacts/**/*.exe
+            artifacts/**/*.run
+            artifacts/**/*.apk

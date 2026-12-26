@@ -1,0 +1,10 @@
+{
+  "expo": {
+    "name": "Project Manager",
+    "slug": "project-manager",
+    "version": "1.0.0",
+    "orientation": "default",
+    "android": { "package": "ru.elistratov.projectmanager", "versionCode": 1 },
+    "extra": { "apiUrl": "http://10.0.2.2:3000" }
+  }
+}
