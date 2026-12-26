@@ -10,16 +10,56 @@
     "build:linux": "electron-builder --linux AppImage deb",
     "build:win": "electron-builder --win nsis"
   },
-  "dependencies": { "better-sqlite3": "^11.8.1" },
-  "devDependencies": { "electron": "^33.3.1", "electron-builder": "^25.1.8" },
+  "dependencies": {
+    "better-sqlite3": "^11.8.1"
+  },
+  "devDependencies": {
+    "electron": "^33.3.1",
+    "electron-builder": "^25.1.8"
+  },
   "build": {
     "appId": "ru.elistratov.projectmanager",
     "productName": "ProjectManager",
-    "directories": { "output": "dist" },
-    "files": ["main.js", "preload.js", "core/**", "ui/**", "package.json"],
-    "asarUnpack": ["**/node_modules/better-sqlite3/**"],
-    "linux": { "target": ["AppImage", "deb"], "category": "Office", "artifactName": "ProjectManager-${version}.${ext}" },
-    "win": { "target": "nsis" },
-    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true }
-  }
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "core/**",
+      "ui/**",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "**/node_modules/better-sqlite3/**"
+    ],
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Office",
+      "artifactName": "ProjectManager-${version}.${ext}",
+      "maintainer": "Alexander Elistratov <elistratovalexey@users.noreply.github.com>",
+      "vendor": "Alexander Elistratov",
+      "synopsis": "Управление проектами, сроками и людьми"
+    },
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  },
+  "author": {
+    "name": "Alexander Elistratov",
+    "email": "elistratovalexey@users.noreply.github.com"
+  },
+  "homepage": "https://github.com/elistratovalexey/PROJECT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/elistratovalexey/PROJECT.git"
+  },
+  "license": "MIT"
 }

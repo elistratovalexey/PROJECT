@@ -6,7 +6,7 @@ APPDIR="$HOME/.local/share/project-manager-desktop"
 BIN="$HOME/.local/bin"
 mkdir -p "$APPDIR" "$BIN" "$HOME/.local/share/applications"
 sudo apt-get update -qq
-sudo apt-get install -y -qq curl libfuse2t64 2>/dev/null || sudo apt-get install -y -qq curl libfuse2
+sudo apt-get install -y -qq curl libfuse2t64 libsecret-1-0 2>/dev/null || sudo apt-get install -y -qq curl libfuse2 libsecret-1-0
 API="https://api.github.com/repos/$REPO/releases/latest"
 URL="$(curl -fsSL "$API" | grep browser_download_url | grep -m1 '\.AppImage' | cut -d'"' -f4)"
 [ -n "$URL" ] || { echo "В релизах пока нет AppImage — соберите из исходников: cd ui && npm i && npm run build; cd ../desktop && npm i && npm start"; exit 1; }
