@@ -6,12 +6,23 @@
     "orientation": "default",
     "android": {
       "package": "ru.elistratov.projectmanager",
-      "versionCode": 2,
-      "permissions": ["android.permission.INTERNET"]
+      "versionCode": 3,
+      "permissions": [
+        "android.permission.INTERNET"
+      ]
     },
     "plugins": [
-      ["expo-build-properties", { "android": { "usesCleartextTraffic": true } }]
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ]
     ],
-    "extra": { "apiUrl": "" }
+    "extra": {
+      "apiUrl": ""
+    }
   }
 }

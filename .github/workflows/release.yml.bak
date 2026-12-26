@@ -1,0 +1,194 @@
+name: build-and-release
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Версия без v (пусто = авто из VERSION + инкремент)'
+        required: false
+        default: ''
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: write
+env:
+  NODE_VERSION: '22'
+  EXPO_NO_TELEMETRY: '1'
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      publish: ${{ steps.meta.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - id: meta
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          BASE="$(cat VERSION 2>/dev/null || echo 1.0.0)"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            V="${GITHUB_REF_NAME#v}"; PUB=true
+          elif [ -n "${INPUT_VERSION:-}" ]; then
+            V="${INPUT_VERSION#v}"; PUB=true
+          elif [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            V="$BASE"; PUB=false
+          else
+            V="$BASE"
+            while git rev-parse -q --verify "refs/tags/v$V" >/dev/null 2>&1; do
+              IFS='.' read -r MA MI PA <<< "$V"
+              V="$MA.$MI.$((PA + 1))"
+            done
+            PUB=true
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "tag=v$V" >> "$GITHUB_OUTPUT"
+          echo "publish=$PUB" >> "$GITHUB_OUTPUT"
+          echo "Релиз: v$V (publish=$PUB)"
+
+  test:
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}' }
+      - run: cd backend && npm install --no-audit --no-fund
+      - name: Smoke-test planner
+        run: |
+          cd backend
+          for f in src/*.js; do node --check "$f"; done
+          node src/seed.js
+          node -e "const s=require('./src/scheduler');const p=s.plan(1);console.log('finish:',p.finish_leveled,'deficit:',p.deficit_days);if(!p.tasks.length)process.exit(1)"
+
+  desktop:
+    needs: [prepare, test]
+    if: needs.prepare.outputs.publish == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}' }
+      - name: Stamp version
+        shell: bash
+        run: |
+          echo "${{ needs.prepare.outputs.version }}" > VERSION
+          cd desktop && npm version "${{ needs.prepare.outputs.version }}" --no-git-tag-version --allow-same-version
+      - run: cd backend && npm install --omit=dev --no-audit --no-fund
+      - run: cd frontend && npm install --no-audit --no-fund && npm run build
+      - run: cd desktop && npm install --no-audit --no-fund
+      - name: Build Linux
+        if: matrix.os == 'ubuntu-latest'
+        run: cd desktop && npx electron-builder --linux AppImage --publish never
+      - name: Build Windows
+        if: matrix.os == 'windows-latest'
+        run: cd desktop && npx electron-builder --win nsis --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.os }}
+          path: |
+            desktop/dist/*.AppImage
+            desktop/dist/*.exe
+          if-no-files-found: error
+
+  selfextract:
+    needs: [prepare, test]
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Stamp version
+        run: echo "${{ needs.prepare.outputs.version }}" > VERSION
+      - run: bash scripts/make-selfextract.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: selfextract, path: dist/*.run, if-no-files-found: error }
+
+  android:
+    needs: [prepare, test]
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    env:
+      NODE_ENV: production
+      CI: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}' }
+      - uses: actions/setup-java@v4
+        with: { distribution: 'temurin', java-version: '17', cache: 'gradle' }
+      - name: Install JS deps
+        run: cd mobile && npm install --no-audit --no-fund
+      - name: Align Expo SDK versions
+        continue-on-error: true
+        run: cd mobile && npx --yes expo install --fix
+      - name: Ensure required Expo packages
+        run: |
+          cd mobile
+          for p in expo-asset expo-font expo-file-system expo-keep-awake expo-constants; do
+            if [ ! -d "node_modules/$p" ]; then
+              echo "Доустанавливаю $p"
+              npx --yes expo install "$p"
+            fi
+          done
+          for p in expo-asset expo-font expo-file-system expo-keep-awake; do
+            test -d "node_modules/$p" || { echo "::error::Пакет $p отсутствует"; exit 1; }
+          done
+          node -e "console.log('expo', require('./node_modules/expo/package.json').version)"
+      - name: Prebuild native project
+        run: cd mobile && npx --yes expo prebuild -p android --clean --no-install
+      - name: Gradle memory settings
+        run: |
+          cd mobile/android
+          if grep -q '^org.gradle.jvmargs' gradle.properties; then
+            sed -i 's/^org.gradle.jvmargs=.*/org.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m/' gradle.properties
+          else
+            echo 'org.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m' >> gradle.properties
+          fi
+      - name: Build release APK
+        run: cd mobile/android && chmod +x gradlew && ./gradlew assembleRelease --no-daemon --stacktrace
+      - name: Rename APK
+        run: |
+          mkdir -p out
+          cp mobile/android/app/build/outputs/apk/release/*.apk "out/project-manager-${{ needs.prepare.outputs.version }}.apk"
+      - uses: actions/upload-artifact@v4
+        with: { name: android, path: out/*.apk, if-no-files-found: error }
+
+  release:
+    needs: [prepare, desktop, selfextract, android]
+    if: always() && needs.prepare.outputs.publish == 'true' && needs.desktop.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: artifacts }
+      - name: Collect files
+        run: |
+          mkdir -p out
+          find artifacts -type f \( -name '*.AppImage' -o -name '*.exe' -o -name '*.run' -o -name '*.apk' \) -exec cp -v {} out/ \;
+          ls -la out
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          name: Project Manager ${{ needs.prepare.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          fail_on_unmatched_files: false
+          files: out/*
+      - name: Summary
+        run: |
+          echo "### Релиз ${{ needs.prepare.outputs.tag }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "APK: ${{ needs.android.result }} · .run: ${{ needs.selfextract.result }}" >> "$GITHUB_STEP_SUMMARY"
