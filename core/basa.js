@@ -71,7 +71,10 @@ async function readProject(db, id) {
     not_before: parseDate(r.start_plan), progress: Number(r.progress) || 0,
     status: r.status || '', responsible: r.responsible || '', subproject: r.subproject || '',
     start_plan: parseDate(r.start_plan), end_plan: parseDate(r.end_plan),
-    start_fact: parseDate(r.start_fact), end_fact: parseDate(r.end_fact)
+    start_fact: parseDate(r.start_fact), end_fact: parseDate(r.end_fact),
+    number: r.number == null ? '' : String(r.number),
+    parent_id: r.parent_id && Number(r.parent_id) > 0 ? 'pf' + r.parent_id : null,
+    is_milestone: Number(r.is_milestone) || 0
   }));
   const ids = new Set(tasks.map((t) => t.id));
   const deps = links.filter((l) => l.link_type && l.link_type !== 'NONE')

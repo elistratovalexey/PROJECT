@@ -16,6 +16,17 @@
       .crit{color:#b91c1c;font-weight:600}.ok{color:#15803d;font-weight:600}
       .err{border-color:#b91c1c;color:#991b1b}.muted{color:#64748b;font-size:12px}
       main{padding:0 16px 32px}
+
+      .layout{display:flex;gap:12px;align-items:flex-start}
+      .sidebar{width:330px;flex:0 0 330px;background:#fff;border:1px solid #e5e7eb;border-radius:8px;padding:8px;max-height:calc(100vh - 130px);overflow:auto;position:sticky;top:12px}
+      .content{flex:1;min-width:0}
+      .trow{display:flex;align-items:center;gap:6px;padding:3px 4px;border-radius:6px;cursor:pointer}
+      .trow:hover{background:#f1f5f9}
+      .trow.sel{background:#dbeafe}
+      .tog{width:18px;height:18px;line-height:14px;text-align:center;border:1px solid #cbd5e1;border-radius:4px;background:#fff;font-size:12px;padding:0;flex:0 0 18px}
+      .tname{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+      .dot{width:8px;height:8px;border-radius:4px;display:inline-block;flex:0 0 8px}
+      .badge{font-size:10px;color:#64748b}
     </style>
   </head>
   <body><div id="root"></div><script type="module" src="/src/main.jsx"></script></body>

@@ -82,5 +82,25 @@ const { createApi } = require('./api');
   assert.ok(updater.pickAsset([{ name: 'project-manager-2.1.0.apk' }], 'android').name.endsWith('.apk'));
   console.log('обновление: OK');
 
+  // 5. Дерево работ
+  const tree = require('./tree');
+  const tt = [
+    { id: 'a', name: 'Корень', number: 1, parent_id: null, progress: 50 },
+    { id: 'b', name: 'Дочерняя', number: 2, parent_id: 'a', progress: 0 },
+    { id: 'c', name: 'Внучка', number: 3, parent_id: 'b', progress: 100 },
+    { id: 'd', name: 'Сирота', number: 4, parent_id: 'нет-такого', progress: 0 }
+  ];
+  const roots = tree.build(tt, { group: false });
+  assert.strictEqual(roots.length, 2, 'корней должно быть 2');
+  const flat = tree.flatten(roots, new Set());
+  assert.strictEqual(flat.length, 4);
+  assert.strictEqual(flat[1].depth, 1);
+  assert.strictEqual(flat[2].depth, 2);
+  assert.strictEqual(tree.flatten(roots, new Set(['a'])).length, 2, 'свёрнутая ветка скрывает потомков');
+  assert.strictEqual(roots[0].agg.count, 3);
+  const cyc = tree.build([{ id: 'x', name: 'X', parent_id: 'y' }, { id: 'y', name: 'Y', parent_id: 'x' }], { group: false });
+  assert.strictEqual(tree.flatten(cyc, new Set()).length, 2, 'цикл не должен ломать дерево');
+  console.log('дерево: OK');
+
   console.log('ALL TESTS PASSED');
 })().catch((e) => { console.error('FAIL:', e.message); process.exit(1); });

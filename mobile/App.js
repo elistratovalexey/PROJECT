@@ -8,9 +8,10 @@ const repo = require('./core/repo');
 const { createApi } = require('./core/api');
 const { createWebDAV } = require('./core/webdav');
 const basa = require('./core/basa');
+const tree = require('./core/tree');
 const updater = require('./core/updater');
 
-const TABS = [['plan', 'План'], ['works', 'Работы'], ['people', 'Люди'], ['settings', 'Настройки']];
+const TABS = [['tree', 'Дерево'], ['plan', 'План'], ['people', 'Люди'], ['settings', 'Настройки']];
 const getSecret = () => SecureStore.getItemAsync('pm_secret').then((v) => v || '');
 const setSecret = (v) => (v ? SecureStore.setItemAsync('pm_secret', v) : SecureStore.deleteItemAsync('pm_secret'));
 function b64(bytes) {
@@ -32,6 +33,8 @@ export default function App() {
   const [projects, setProjects] = useState([]);
   const [pid, setPid] = useState('');
   const [pick, setPick] = useState(false);
+  const [collapsed, setCollapsed] = useState(new Set());
+  const [sel, setSel] = useState(null);
   const [data, setData] = useState(null);
   const [cfg, setCfg] = useState({ basa_dir: 'BasaProject', sync_mode: 'webdav', sync_user: '', sync_root: 'ProjectManager', sync_interval: '15', device_name: '' });
   const [secret, setSecretState] = useState('');
@@ -105,6 +108,14 @@ export default function App() {
   const open = (id) => run(async () => { setPid(id); setPick(false); setData(await api('basa.project', { id })); });
 
   const plan = data && data.plan, ds = data && data.dataset;
+  let rows = [];
+  if (ds) {
+    const byId = new Map((plan ? plan.tasks : []).map((t) => [t.id, t]));
+    const merged = ds.tasks.map((t) => Object.assign({}, t, byId.get(t.id) || {}));
+    rows = tree.flatten(tree.build(merged), collapsed);
+  }
+  const selNode = rows.map((r) => r.node).find((x) => x.id === sel);
+  const toggle = (id) => { const c = new Set(collapsed); if (c.has(id)) c.delete(id); else c.add(id); setCollapsed(c); };
   const current = projects.find((p) => p.id === pid);
 
   if (!api) return <SafeAreaView style={s.wrap}><ActivityIndicator style={{ marginTop: 40 }} />{!!err && <Text style={s.bad}>{err}</Text>}</SafeAreaView>;
@@ -152,6 +163,38 @@ export default function App() {
                 <TouchableOpacity style={s.btn} onPress={() => run(async () => { const r = await api('update.install', upd); setMsg(r.message); })}>
                   <Text style={s.btnText}>Скачать APK</Text>
                 </TouchableOpacity>
+              )}
+            </View>
+          )}
+          {tab === 'tree' && ds && (
+            <View style={s.card}>
+              <Text style={s.h2}>Дерево работ ({ds.tasks.length})</Text>
+              <View style={s.row}>
+                <TouchableOpacity style={[s.btn, { flex: 1 }]} onPress={() => setCollapsed(new Set())}><Text style={s.btnText}>Развернуть всё</Text></TouchableOpacity>
+                <TouchableOpacity style={[s.btn, s.grey, { flex: 1 }]} onPress={() => setCollapsed(new Set(rows.map((r) => r.node.id)))}><Text style={s.btnText}>Свернуть всё</Text></TouchableOpacity>
+              </View>
+              {rows.map(({ node, depth, kids, open }) => (
+                <View key={node.id} style={[s.trow, { paddingLeft: depth * 12 }]}>
+                  <TouchableOpacity style={s.tog} disabled={!kids} onPress={() => toggle(node.id)}>
+                    <Text style={s.togText}>{kids ? (open ? '−' : '+') : '·'}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={{ flex: 1 }} onPress={() => setSel(node.id)}>
+                    <Text style={[s.small, node.critical && s.bad, sel === node.id && { fontWeight: '700' }]} numberOfLines={2}>{node.name}</Text>
+                    <Text style={s.tiny}>{node.level_start || node.start_plan || '—'} → {node.level_end || node.end_plan || '—'} · {node.progress || 0}% · {node.responsible || '—'}</Text>
+                  </TouchableOpacity>
+                </View>
+              ))}
+              {selNode && (
+                <View style={[s.card, { marginTop: 10 }]}>
+                  <Text style={s.h2}>{selNode.name}</Text>
+                  <Text style={s.small}>Вид: {selNode.work_type || '—'} · подпроект: {selNode.subproject || '—'}</Text>
+                  <Text style={s.small}>План: {selNode.start_plan || '—'} → {selNode.end_plan || '—'}</Text>
+                  <Text style={s.small}>Расчёт: {selNode.level_start || '—'} → {selNode.level_end || '—'}</Text>
+                  <Text style={s.small}>Факт: {selNode.start_fact || '—'} → {selNode.end_fact || '—'}</Text>
+                  <Text style={s.small}>Длительность {selNode.duration_days || '—'} дн · готовность {selNode.progress || 0}%</Text>
+                  <Text style={selNode.critical ? s.bad : s.good}>Резерв: {selNode.slack === undefined ? '—' : selNode.slack + ' дн'}</Text>
+                  {selNode.agg && selNode.agg.kids > 0 && <Text style={s.tiny}>В ветке работ: {selNode.agg.count - 1}, средняя готовность {selNode.agg.progress}%</Text>}
+                </View>
               )}
             </View>
           )}
@@ -256,6 +299,9 @@ const s = StyleSheet.create({
   btn: { backgroundColor: '#2563eb', padding: 10, borderRadius: 8, alignItems: 'center', marginTop: 8 },
   grey: { backgroundColor: '#475569' }, btnText: { color: '#fff', fontWeight: '600' },
   input: { borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, padding: 10, backgroundColor: '#fff', marginBottom: 6 },
+  trow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 4 },
+  tog: { width: 24, height: 24, borderRadius: 6, borderWidth: 1, borderColor: '#cbd5e1', alignItems: 'center', justifyContent: 'center', backgroundColor: '#fff' },
+  togText: { fontSize: 14, lineHeight: 16, color: '#334155' },
   track: { height: 10, backgroundColor: '#e5e7eb', borderRadius: 5, marginTop: 3, overflow: 'hidden' },
   bar: { position: 'absolute', top: 0, bottom: 0, borderRadius: 5 },
   errBox: { backgroundColor: '#fee2e2', marginHorizontal: 12, padding: 10, borderRadius: 8 },
