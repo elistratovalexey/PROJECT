@@ -27,7 +27,7 @@ jobs:
       tag: ${{ steps.meta.outputs.tag }}
       publish: ${{ steps.meta.outputs.publish }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
       - id: meta
         env:
@@ -58,8 +58,8 @@ jobs:
     needs: prepare
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with: { node-version: '${{ env.NODE_VERSION }}' }
       - run: cd backend && npm install --no-audit --no-fund
       - name: Smoke-test planner
@@ -78,8 +78,8 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with: { node-version: '${{ env.NODE_VERSION }}' }
       - name: Stamp version
         shell: bash
@@ -95,7 +95,7 @@ jobs:
       - name: Build Windows
         if: matrix.os == 'windows-latest'
         run: cd desktop && npx electron-builder --win nsis --publish never
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: desktop-${{ matrix.os }}
           path: |
@@ -108,11 +108,11 @@ jobs:
     if: needs.prepare.outputs.publish == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Stamp version
         run: echo "${{ needs.prepare.outputs.version }}" > VERSION
       - run: bash scripts/make-selfextract.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with: { name: selfextract, path: dist/*.run, if-no-files-found: error }
 
   android:
@@ -123,11 +123,11 @@ jobs:
       NODE_ENV: production
       CI: '1'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with: { node-version: '${{ env.NODE_VERSION }}' }
-      - uses: actions/setup-java@v4
-        with: { distribution: 'temurin', java-version: '17', cache: 'gradle' }
+      - uses: actions/setup-java@v6
+        with: { distribution: 'temurin', java-version: '17' }
       - name: Install JS deps
         run: cd mobile && npm install --no-audit --no-fund
       - name: Align Expo SDK versions
@@ -148,6 +148,14 @@ jobs:
           node -e "console.log('expo', require('./node_modules/expo/package.json').version)"
       - name: Prebuild native project
         run: cd mobile && npx --yes expo prebuild -p android --clean --no-install
+      - name: Cache Gradle
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('mobile/package.json', 'mobile/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
       - name: Gradle memory settings
         run: |
           cd mobile/android
@@ -162,7 +170,7 @@ jobs:
         run: |
           mkdir -p out
           cp mobile/android/app/build/outputs/apk/release/*.apk "out/project-manager-${{ needs.prepare.outputs.version }}.apk"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with: { name: android, path: out/*.apk, if-no-files-found: error }
 
   release:
@@ -172,7 +180,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: { path: artifacts }
       - name: Collect files
         run: |
@@ -180,7 +188,7 @@ jobs:
           find artifacts -type f \( -name '*.AppImage' -o -name '*.exe' -o -name '*.run' -o -name '*.apk' \) -exec cp -v {} out/ \;
           ls -la out
       - name: Publish release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.prepare.outputs.tag }}
           name: Project Manager ${{ needs.prepare.outputs.tag }}
