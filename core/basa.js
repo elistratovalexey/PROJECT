@@ -16,9 +16,9 @@ function durationDays(qty, unit) {
 }
 function stageOf(w) {
   const t = String(w || '').toLowerCase();
-  if (/конструк|кд|черт|проектир/i.test(t)) return 'design';
+  if (/констру|черт|проектир|(^|[^а-яё])кд([^а-яё]|$)/i.test(t)) return 'design';
   if (/материал/i.test(t)) return 'materials';
-  if (/закуп|заказ|поставк|комплект/i.test(t)) return 'procure_long';
+  if (/закуп|заказ|поставк|комплект/i.test(t)) return /коротк|быстр/i.test(t) ? 'procure_short' : 'procure_long';
   if (/изготов|производ|механ|токар|фрезер|сварк/i.test(t)) return 'manufacturing';
   if (/сборк/i.test(t)) return 'assembly';
   if (/испыт|тест|проверк/i.test(t)) return 'testing';

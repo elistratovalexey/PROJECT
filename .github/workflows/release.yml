@@ -47,13 +47,7 @@ jobs:
         run: |
           cd core
           for f in *.js; do node --check "$f"; done
-          node -e "
-          const drv=require('./driver-node');const repo=require('./repo');const {createApi}=require('./api');
-          (async()=>{const d=drv.open(':memory:');await repo.init(d);
-          const api=createApi({driver:d,getSecret:async()=>'',makeStorage:async()=>({})});
-          await api('seed');const p=await api('projects.list');const pl=await api('plan',{id:p[0].id});
-          console.log('финиш',pl.finish_leveled,'дефицит',pl.deficit_days);
-          if(pl.tasks.length!==13)process.exit(1);})()"
+          node selftest.js
   desktop:
     needs: [prepare, test]
     strategy: { fail-fast: false, matrix: { os: [ubuntu-latest, windows-latest] } }
