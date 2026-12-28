@@ -177,27 +177,64 @@ export function FieldsTab({ fields, nf, setNf, addField, hideField, loadFields }
   );
 }
 
-export function SettingsTab({ cfg, setCfg, secret, setSecret, save, refresh }) {
+export function SettingsTab({ cfg, setCfg, secret, setSecret, save, connect, refresh, sync, projects, busy }) {
+  const linked = !!(cfg.sync_user && cfg.has_secret);
+  const [test, setTest] = React.useState(null);
+  const runTest = async () => {
+    setTest({ state: 'wait', text: 'Проверяем доступ к облаку…' });
+    try { const r = await window.pm.invoke('basa.refresh'); setTest({ state: 'ok', text: 'Облако доступно, проектов: ' + r.projects.length + ' · размер базы ' + Math.round((r.size || 0) / 1024) + ' КБ' }); }
+    catch (e) { setTest({ state: 'err', text: e.message }); }
+  };
   return (
-    <div className="grid2">
-      <div className="card"><h3>Облако Mail</h3>
-        <div className="fld"><label>Логин</label><input className="inp" value={cfg.sync_user} onChange={(e) => setCfg({ ...cfg, sync_user: e.target.value })} /></div>
-        <div className="fld"><label>Пароль внешнего приложения</label><input className="inp" type="password" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder={cfg.has_secret ? 'сохранён' : 'из Mail ID'} /></div>
-        <div className="two">
-          <div className="fld"><label>Папка базы</label><input className="inp" value={cfg.basa_dir} onChange={(e) => setCfg({ ...cfg, basa_dir: e.target.value })} /></div>
-          <div className="fld"><label>Имя устройства</label><input className="inp" value={cfg.device_name} onChange={(e) => setCfg({ ...cfg, device_name: e.target.value })} /></div>
+    <>
+      <div className="ribbon info">
+        <b style={{ marginRight: 6 }}>Облако Mail</b>
+        {linked ? 'учётные данные сохранены на этом устройстве' : 'подключение не заполнено — база не загрузится'}
+        <span className="sp">
+          <span className={'tag ' + (linked ? 'done' : 'crit')}>{linked ? 'ключ сохранён' : 'нет пароля'}</span>
+          <span className="tag fs">папка: {cfg.basa_dir || 'BasaProject'}</span>
+          <span className="tag">{(projects || []).length} проектов</span>
+        </span>
+      </div>
+      <div className="grid2">
+        <div className="card">
+          <h3>Подключение к Облаку Mail<span className="sp"><button className="btn sm" onClick={runTest} disabled={busy || !linked}>Проверить связь</button></span></h3>
+          <div className="fld"><label>Логин (почта Mail)</label>
+            <input className="inp" value={cfg.sync_user || ''} onChange={(e) => setCfg({ ...cfg, sync_user: e.target.value })} placeholder="name@mail.ru" autoComplete="off" /></div>
+          <div className="fld"><label>Пароль внешнего приложения</label>
+            <input className="inp" type="password" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder={cfg.has_secret ? 'сохранён — введите новый, чтобы заменить' : 'из Mail ID → Безопасность'} autoComplete="new-password" /></div>
+          <div className="two">
+            <div className="fld"><label>Папка базы в облаке</label><input className="inp" value={cfg.basa_dir || ''} onChange={(e) => setCfg({ ...cfg, basa_dir: e.target.value })} placeholder="BasaProject" /></div>
+            <div className="fld"><label>Имя устройства</label><input className="inp" value={cfg.device_name || ''} onChange={(e) => setCfg({ ...cfg, device_name: e.target.value })} placeholder="HOME-PC" /></div>
+          </div>
+          <div className="two">
+            <div className="fld"><label>Режим синхронизации</label>
+              <select className="inp" value={cfg.sync_mode || 'off'} onChange={(e) => setCfg({ ...cfg, sync_mode: e.target.value })}>
+                <option value="off">вручную кнопкой</option><option value="webdav">авто по интервалу</option></select></div>
+            <div className="fld"><label>Интервал, мин</label><input className="inp" type="number" min="0" value={cfg.sync_interval || '15'} onChange={(e) => setCfg({ ...cfg, sync_interval: e.target.value })} /></div>
+          </div>
+          <div className="drow">
+            <button className="btn primary" onClick={connect} disabled={busy}>Сохранить и подключить</button>
+            <button className="btn" onClick={save} disabled={busy}>Только сохранить</button>
+            <button className="btn cyan" onClick={refresh} disabled={busy || !linked}>Загрузить базу</button>
+            <button className="btn green" onClick={sync} disabled={busy || !linked}>Синхронизировать</button>
+          </div>
+          {test && <div className={'ribbon ' + (test.state === 'ok' ? 'ok' : test.state === 'err' ? 'err' : 'info')} style={{ marginTop: 12 }}>{test.text}<button className="x" onClick={() => setTest(null)}>×</button></div>}
+          <p className="muted" style={{ marginTop: 10 }}>Пароль хранится только на этом компьютере в системном хранилище и в облако не передаётся. Обычный пароль почты не подходит — нужен пароль внешнего приложения.</p>
         </div>
-        <div className="drow"><button className="btn primary" onClick={save}>Сохранить</button><button className="btn" onClick={refresh}>Загрузить базу</button></div>
+        <div className="card">
+          <h3>Как подключить и как считается план</h3>
+          <ul className="list">
+            <li>Mail ID → Безопасность → «Пароли для внешних приложений» → создать пароль, вставить сюда.</li>
+            <li>Папка базы должна совпадать с папкой в программе «Управление проектами» (обычно <b>BasaProject</b>).</li>
+            <li>Для безопасных проб используйте отдельную папку, например <b>BasaProjectTest</b>.</li>
+            <li><b>Расчётное начало</b> = максимум из планового начала и ограничений предшественников.</li>
+            <li><b>FS</b>: финиш предшественника + лаг + 1 рабочий день. <b>SS</b>: его старт + лаг. <b>FF/SF</b>: финиш/старт + лаг − длительность.</li>
+            <li><b>Ползунок «Люди»</b>: 100% — полное выравнивание по исполнителям, 0% — люди не учитываются вовсе.</li>
+            <li>Задачи, связи, ответственные и поля пишутся в общую базу — «Управление проектами» видит те же данные.</li>
+          </ul>
+        </div>
       </div>
-      <div className="card"><h3>Как считается план</h3>
-        <ul className="list">
-          <li><b>Расчётное начало</b> = максимум из планового начала и ограничений предшественников.</li>
-          <li><b>FS</b>: финиш предшественника + лаг + 1 рабочий день. <b>SS</b>: его старт + лаг. <b>FF/SF</b>: финиш/старт + лаг − длительность.</li>
-          <li><b>Окончание</b> = начало + длительность в рабочих днях.</li>
-          <li><b>Ползунок «Люди»</b>: 100% — полное выравнивание по исполнителям, 0% — люди не учитываются вовсе.</li>
-          <li>Справочник ответственных и задачи пишутся в общую базу — «Управление проектами» видит те же данные.</li>
-        </ul>
-      </div>
-    </div>
+    </>
   );
 }

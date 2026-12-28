@@ -58,14 +58,25 @@ export default function App() {
   const reload = async (id) => { const p = id || pid; if (p) setData(await call('basa.project', { id: p })); };
   const loadResps = async () => { try { setResps(await call('basa.resp.list')); setRespErr(''); } catch (e) { setRespErr(e.message); } };
 
-  useEffect(() => { run(async () => {
-    setMeta(await call('meta'));
-    const st = await call('settings.get'); setCfg(st);
-    if (!st.sync_user || !st.has_secret) { setMsg('Укажите логин и пароль внешнего приложения во вкладке «Настройки», затем «Обновить».'); return; }
-    try { await call('basa.sync'); } catch (e) { setErr('Автосинхронизация: ' + e.message); }
-    const l = await call('basa.refresh'); setProjects(l.projects);
-    if (l.projects.length) { const id = l.projects[0].id; setPid(id); setData(await call('basa.project', { id })); await loadResps(); }
-  }); }, []);
+  useEffect(() => { (async () => {
+    setBusy(true);
+    try { setMeta(await call('meta')); } catch (e) { setErr('Ядро приложения: ' + e.message); }
+    let st = null;
+    try { st = await call('settings.get'); setCfg(st); } catch (e) { setErr('Настройки: ' + e.message); }
+    try { await loadResps(); } catch (e) { /* справочник подтянется позже */ }
+    if (st && st.sync_user && st.has_secret) {
+      try { await call('basa.sync'); } catch (e) { setMsg('Синхронизация при старте: ' + e.message); }
+      try {
+        const l = await call('basa.refresh'); setProjects(l.projects);
+        if (l.projects.length) { const id = l.projects[0].id; setPid(id); setData(await call('basa.project', { id })); }
+        else setMsg('База загружена, но проектов в ней нет.');
+      } catch (e) { setErr('База из облака: ' + e.message); setTab('settings'); }
+    } else {
+      setTab('settings');
+      setMsg('Заполните подключение к Облаку Mail ниже и нажмите «Сохранить и подключить».');
+    }
+    setBusy(false);
+  })(); }, []);
   useEffect(() => { if (!pid) return; try { const raw = localStorage.getItem('pm.view.' + pid); if (raw) { const v = JSON.parse(raw); setFilter(v.filter || 'all'); setSort(v.sort || 'tree'); setTab(v.tab || 'plan'); setCollapsed(new Set(v.collapsed || [])); if (v.view) setView((x) => ({ ...x, ...v.view })); } } catch (e) {} }, [pid]);
   useEffect(() => { if (pid) try { localStorage.setItem('pm.view.' + pid, JSON.stringify({ filter, sort, tab, collapsed: [...collapsed], view })); } catch (e) {} }, [pid, filter, sort, tab, collapsed, view]);
   useEffect(() => { setCalc({ preds: true, notBefore: true, dur: null }); }, [sel]);
@@ -246,6 +257,7 @@ export default function App() {
         <div className="acts">
           <button className="btn" onClick={refresh} disabled={busy}>Обновить</button>
           <button className={'btn primary' + (busy ? ' busy' : '')} onClick={doSync} disabled={busy}>Синхронизировать</button>
+          <button className={"btn sm " + (cfg.sync_user && cfg.has_secret ? "green" : "danger")} onClick={() => setTab("settings")} title="Подключение к Облаку Mail">{cfg.sync_user && cfg.has_secret ? "☁ " + cfg.basa_dir : "☁ нет подключения"}</button>
           <button className="btn" onClick={checkUpdate} disabled={busy}>Обновление</button>
         </div>
       </header>
@@ -339,7 +351,7 @@ export default function App() {
           {tab === 'links' && ds && <LinksTab allLinks={allLinks} openLink={openLink} delLink={delLink} />}
           {tab === 'people' && <PeopleTab resps={resps} respQuery={respQuery} setRespQuery={setRespQuery} respForm={respForm} setRespForm={setRespForm} saveResp={saveResp} delResp={delResp} importResp={importResp} loadResps={() => run(loadResps)} respErr={respErr} setRespErr={setRespErr} overload={overload} allDays={allDays} setAllDays={setAllDays} dayRows={(plan && plan.conflicts) || []} cfg={cfg} busy={busy} openRespModal={openRespModal} />}
           {tab === 'fields' && <FieldsTab fields={fields} nf={nf} setNf={setNf} addField={addField} hideField={hideField} loadFields={loadFields} />}
-          {tab === 'settings' && <SettingsTab cfg={cfg} setCfg={setCfg} secret={secret} setSecret={setSecret} save={() => run(async () => { await persist(); setSecret(''); toast({ text: 'Настройки сохранены', tone: 'ok' }); })} refresh={refresh} />}
+          {tab === 'settings' && <SettingsTab cfg={cfg} setCfg={setCfg} secret={secret} setSecret={setSecret} busy={busy} projects={projects} save={() => run(async () => { await persist(); setSecret(''); toast({ text: 'Настройки сохранены', tone: 'ok' }); })} connect={() => run(async () => { await persist(); setSecret(''); const r = await call('basa.refresh'); setProjects(r.projects); if (r.projects.length) { const id = r.projects[0].id; setPid(id); setData(await call('basa.project', { id })); await loadResps(); setTab('plan'); } toast({ text: 'Подключено: проектов ' + r.projects.length, tone: 'ok' }); })} refresh={refresh} sync={doSync} />}
         </main>
 
         {selNode && <Drawer node={selNode} plan={plan} merged={merged} allLinks={allLinks} activeLinks={activeLinks} view={view} setPeople={setPeople}

@@ -126,7 +126,7 @@ function createApi(opts) {
       if (!fn) throw new Error('Удаление не поддерживается ядром');
       return fn(d, entity, args.id, dev);
     }
-    throw new Error('Неизвестная команда: ' + method);
+    throw new Error('Неизвестная команда: ' + String(method));
   };
 }
 module.exports = { createApi, DEFAULTS };
