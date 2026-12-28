@@ -6,30 +6,56 @@ const call = (m, a) => {
   return window.pm.invoke(m, a);
 };
 const D = 86400000;
-const t0 = (s) => new Date(s + 'T00:00:00Z').getTime();
 const clean = (s) => { const v = String(s == null ? '' : s); const r = v.replace(/^\s*(?:№\s*)?\d+(?:\.\d+)*[.)]?\s+/, '').trim(); return r || v; };
 const tidy = (s) => String(s == null ? '' : s).replace(/undefined/g, '—');
-const ru = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? m[3] + '.' + m[2] + '.' + m[1] : (iso || ''); };
+const dt = (s) => {
+  if (!s) return null;
+  let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s));
+  if (m) return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(String(s));
+  return m ? new Date(Date.UTC(+m[3], +m[2] - 1, +m[1])) : null;
+};
+const iso = (d) => d.toISOString().slice(0, 10);
+const ru = (s) => { const d = dt(s); return d ? iso(d).split('-').reverse().join('.') : '—'; };
+const t0 = (s) => { const d = dt(s); return d ? d.getTime() : NaN; };
+const isWork = (d) => d.getUTCDay() !== 0 && d.getUTCDay() !== 6;
+const addW = (s, n) => { const d = dt(s); if (!d) return null; let k = 0; while (k < Math.max(0, n)) { d.setUTCDate(d.getUTCDate() + 1); if (isWork(d)) k++; } return iso(d); };
+const nextW = (s) => { const d = dt(s); if (!d) return null; do { d.setUTCDate(d.getUTCDate() + 1); } while (!isWork(d)); return iso(d); };
+const diffW = (a, b) => {
+  const x = dt(a), y = dt(b); if (!x || !y) return 0;
+  let n = 0, cur = new Date(x.getTime()); const dir = y > x ? 1 : -1; let guard = 0;
+  while (cur.getTime() !== y.getTime() && guard++ < 4000) { cur.setUTCDate(cur.getUTCDate() + dir); if (isWork(cur)) n += dir; }
+  return n;
+};
 const HUE = { design:'#2f7dff', materials:'#a78bfa', procure_long:'#22d3ee', procure_short:'#38bdf8', manufacturing:'#f7b32b',
   assembly:'#fb923c', testing:'#f472b6', transport:'#94a3b8', installation:'#2fd07a', commissioning:'#4ade80', software:'#c084fc', acceptance:'#facc15' };
 const hue = (t) => HUE[t.stage] || '#2f7dff';
-const LINKS = [['FS', 'Окончание → начало'], ['SS', 'Начало → начало'], ['FF', 'Окончание → окончание'], ['SF', 'Начало → окончание']];
+const LINKS = [['FS', 'Окончание → начало'], ['SS', 'Начало → начало'], ['FF', 'Окончание → окончание'], ['SF', 'Начало → окончание'], ['NONE', 'Нет связи']];
+const linkLabel = (t) => (LINKS.find((x) => x[0] === t) || [t, ''])[1];
 const UNITS = ['Календарные дни', 'Рабочие дни', 'Недели'];
+const linkId = (l) => (l.raw_id != null ? l.raw_id : Number(String(l.id).replace(/^ln/, '')));
 const download = (name, text, type) => {
   const url = URL.createObjectURL(new Blob([text], { type: type || 'text/plain;charset=utf-8' }));
   const a = document.createElement('a'); a.href = url; a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 };
+const datesOf = (t, mode) => {
+  if (!t) return { s: null, e: null };
+  if (mode === 'plan') return { s: t.start_plan || null, e: t.end_plan || null };
+  if (mode === 'cpm') return { s: t.es || t.level_start || t.start_plan || null, e: t.ef || t.level_end || t.end_plan || null };
+  return { s: t.level_start || t.es || t.start_plan || null, e: t.level_end || t.ef || t.end_plan || null };
+};
 
 function Gantt({ plan, rows, view, innerRef }) {
-  const ts = rows.filter((r) => r.node.level_start && r.node.level_end);
-  if (!plan || !ts.length) return <div className="empty"><b>Нет работ с датами</b>Укажите «Начало план» и длительность — график построится сам.</div>;
-  const min = Math.min(...ts.map((r) => t0(r.node.level_start)));
-  const max = Math.max(...ts.map((r) => t0(r.node.level_end)), t0(plan.deadline));
+  const items = rows.map((r) => ({ r, d: datesOf(r.node, view.mode), p: datesOf(r.node, 'plan') }))
+    .filter((x) => x.d.s && x.d.e);
+  if (!plan || !items.length) return <div className="empty"><b>Нет задач с датами</b>Укажите «Начало план» и длительность — график построится сам.</div>;
+  const all = items.flatMap((x) => [t0(x.d.s), t0(x.d.e), x.p.s ? t0(x.p.s) : NaN, x.p.e ? t0(x.p.e) : NaN]).filter((v) => !isNaN(v));
+  const min = Math.min(...all), max = Math.max(...all, t0(plan.deadline));
   const days = Math.max(1, Math.round((max - min) / D) + 1);
-  const dw = view.dayW, rh = view.rowH, L = view.labels ? 230 : 26;
-  const W = Math.max(660, L + days * dw + 24), H = ts.length * rh + 34;
-  const x = (s) => L + ((t0(s) - min) / D) * dw;
+  const dw = view.dayW, rh = view.rowH, L = view.labels ? 226 : 26;
+  const W = Math.max(640, L + days * dw + 26), H = items.length * rh + 34;
+  const x = (v) => L + ((v - min) / D) * dw;
   const today = new Date().toISOString().slice(0, 10);
   const step = Math.max(7, Math.round(30 / dw) * 7);
   const ticks = []; for (let i = 0; i < days; i += step) ticks.push(i);
@@ -43,21 +69,26 @@ function Gantt({ plan, rows, view, innerRef }) {
             <text x={L + i * dw + 3} y="12" fontSize="9.5" fill="#6f849e">{new Date(min + i * D).toISOString().slice(8, 10)}.{new Date(min + i * D).toISOString().slice(5, 7)}</text>
           </g>
         ))}
-        {t0(today) >= min && t0(today) <= max && <line x1={x(today)} y1="16" x2={x(today)} y2={H} stroke="#22d3ee" strokeWidth="1.2" strokeDasharray="3 3" opacity=".85" />}
-        <line x1={x(plan.deadline)} y1="16" x2={x(plan.deadline)} y2={H} stroke="#ff4d5e" strokeWidth="1.4" strokeDasharray="6 4" />
-        <text x={x(plan.deadline) - 4} y="12" fontSize="9.5" fill="#ff8a94" textAnchor="end">срок</text>
-        {ts.map((r, i) => {
-          const t = r.node, y = 22 + i * rh, a = x(t.level_start), b = x(t.level_end) + dw;
-          const w = Math.max(4, b - a), bh = Math.max(8, rh - 12);
+        {t0(today) >= min && t0(today) <= max && <line x1={x(t0(today))} y1="16" x2={x(t0(today))} y2={H} stroke="#22d3ee" strokeWidth="1.2" strokeDasharray="3 3" opacity=".85" />}
+        <line x1={x(t0(plan.deadline))} y1="16" x2={x(t0(plan.deadline))} y2={H} stroke="#ff4d5e" strokeWidth="1.4" strokeDasharray="6 4" />
+        <text x={x(t0(plan.deadline)) - 4} y="12" fontSize="9.5" fill="#ff8a94" textAnchor="end">срок</text>
+        {items.map(({ r, d, p }, i) => {
+          const t = r.node, y = 22 + i * rh, bh = Math.max(8, rh - 12);
+          const a = x(t0(d.s)), b = x(t0(d.e)) + dw, w = Math.max(4, b - a);
           return (
             <g key={t.id}>
-              {view.labels && <text x={8 + r.depth * 11} y={y + bh / 2 + 4} fontSize="11" fill={t.critical ? '#ffb3ba' : '#b6c6dc'}>{clean(t.name).slice(0, 28)}</text>}
+              {view.labels && <text x={8 + r.depth * 11} y={y + bh / 2 + 4} fontSize="11" fill={t.critical ? '#ffb3ba' : '#b6c6dc'}>{clean(t.name).slice(0, 27)}</text>}
+              {view.ghost && p.s && p.e && view.mode !== 'plan' && (
+                <rect x={x(t0(p.s))} y={y + bh - 3} width={Math.max(3, x(t0(p.e)) + dw - x(t0(p.s)))} height="3" rx="1.5" fill="#7f93ad" opacity=".55">
+                  <title>План: {ru(p.s)} → {ru(p.e)}</title>
+                </rect>
+              )}
               <rect x={a} y={y} width={w} height={bh} rx={Math.min(5, bh / 2)} fill={t.critical ? '#ff4d5e' : hue(t)} opacity={t.progress >= 100 ? .5 : .92}>
-                <title>{clean(t.name)} · {t.stage_ru || t.stage} · {t.level_start} → {t.level_end} · резерв {t.slack} дн.</title>
+                <title>{clean(t.name)} · {t.stage_ru || t.stage} · {ru(d.s)} → {ru(d.e)} · резерв {t.slack == null ? '—' : t.slack} дн.</title>
               </rect>
               <rect x={a} y={y} width={w * Math.min(1, (t.progress || 0) / 100)} height={bh} rx={Math.min(5, bh / 2)} fill="#fff" opacity=".22" />
               {t.critical && <rect x={a} y={y} width={w} height={bh} rx={Math.min(5, bh / 2)} fill="none" stroke="#ffd0d5" />}
-              {view.labels && dw * (t.duration_days || 1) > 26 && <text x={b + 5} y={y + bh / 2 + 4} fontSize="9.5" fill="#7f93ad">{t.duration_days}д</text>}
+              {view.labels && w > 34 && <text x={b + 5} y={y + bh / 2 + 4} fontSize="9.5" fill="#7f93ad">{t.duration_days}д</text>}
             </g>
           );
         })}
@@ -93,11 +124,13 @@ export default function App() {
   const [dragOver, setDragOver] = useState(null);
   const [rootDrop, setRootDrop] = useState(false);
   const [sideOpen, setSideOpen] = useState(true);
+  const [secs, setSecs] = useState({ dates: true, edit: true, hier: false, deps: true });
+  const [calc, setCalc] = useState({ preds: true, notBefore: true, level: false, dur: null });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
   const [toasts, setToasts] = useState([]);
-  const [view, setView] = useState({ dayW: 13, rowH: 26, grid: true, labels: true, critOnly: false, showDone: true, accent: '#2f7dff' });
+  const [view, setView] = useState({ dayW: 13, rowH: 26, grid: true, labels: true, ghost: true, critOnly: false, showDone: true, mode: 'level', accent: '#2f7dff' });
   const searchRef = useRef(null), ganttRef = useRef(null), timers = useRef([]);
 
   const run = async (fn) => { setBusy(true); setErr(''); try { await fn(); } catch (e) { setErr(e.message); } finally { setBusy(false); } };
@@ -135,6 +168,7 @@ export default function App() {
     try { const raw = localStorage.getItem('pm.view.' + pid); if (raw) { const v = JSON.parse(raw); setFilter(v.filter || 'all'); setSort(v.sort || 'tree'); setTab(v.tab || 'plan'); setCollapsed(new Set(v.collapsed || [])); if (v.view) setView((x) => ({ ...x, ...v.view })); } } catch (e) {}
   }, [pid]);
   useEffect(() => { if (pid) try { localStorage.setItem('pm.view.' + pid, JSON.stringify({ filter, sort, tab, collapsed: [...collapsed], view })); } catch (e) {} }, [pid, filter, sort, tab, collapsed, view]);
+  useEffect(() => { setCalc({ preds: true, notBefore: true, level: false, dur: null }); }, [sel]);
 
   const persist = async () => {
     const p = { basa_dir: cfg.basa_dir, sync_mode: cfg.sync_mode, sync_user: cfg.sync_user, sync_root: cfg.sync_root, sync_interval: cfg.sync_interval, device_name: cfg.device_name };
@@ -159,12 +193,17 @@ export default function App() {
   const open = (id) => run(async () => { setPid(id); setSel(null); setEdit(null); setBulk(new Set()); await reload(id); await loadResps(); });
 
   const plan = data && data.plan, ds = data && data.dataset;
-  const links = (ds && ds.deps) || [];
+  const allLinks = (ds && (ds.links_all || ds.deps)) || [];
+  const activeLinks = allLinks.filter((l) => l.type !== 'NONE');
+
+  const merged = useMemo(() => {
+    if (!ds) return [];
+    const byId = new Map((plan ? plan.tasks : []).map((t) => [t.id, t]));
+    return ds.tasks.map((t) => Object.assign({}, t, byId.get(t.id) || {}));
+  }, [ds, plan]);
 
   const rows = useMemo(() => {
     if (!ds) return [];
-    const byId = new Map((plan ? plan.tasks : []).map((t) => [t.id, t]));
-    const merged = ds.tasks.map((t) => Object.assign({}, t, byId.get(t.id) || {}));
     const pass = (t) => {
       if (!view.showDone && (t.progress || 0) >= 100) return false;
       if (view.critOnly && !t.critical) return false;
@@ -178,7 +217,7 @@ export default function App() {
     if (sort !== 'tree') {
       const arr = merged.filter(pass);
       const cmp = {
-        start: (a, b) => String(a.level_start || a.start_plan || '9').localeCompare(String(b.level_start || b.start_plan || '9')),
+        start: (a, b) => String(datesOf(a, view.mode).s || '9').localeCompare(String(datesOf(b, view.mode).s || '9')),
         slack: (a, b) => (a.slack == null ? 9999 : a.slack) - (b.slack == null ? 9999 : b.slack),
         progress: (a, b) => (b.progress || 0) - (a.progress || 0),
         name: (a, b) => clean(a.name).localeCompare(clean(b.name), 'ru')
@@ -186,27 +225,47 @@ export default function App() {
       arr.sort(cmp);
       return arr.map((n) => ({ node: n, depth: 0, kids: false, open: false }));
     }
-    const flat = tree.flatten(tree.build(merged), collapsed, '');
-    return flat.filter((r) => r.kids || pass(r.node));
-  }, [ds, plan, collapsed, query, filter, sort, view.showDone, view.critOnly]);
+    return tree.flatten(tree.build(merged), collapsed, '').filter((r) => r.kids || pass(r.node));
+  }, [ds, merged, collapsed, query, filter, sort, view.showDone, view.critOnly, view.mode]);
 
-  const merged = useMemo(() => {
-    if (!ds) return [];
-    const byId = new Map((plan ? plan.tasks : []).map((t) => [t.id, t]));
-    return ds.tasks.map((t) => Object.assign({}, t, byId.get(t.id) || {}));
-  }, [ds, plan]);
   const selNode = useMemo(() => merged.find((t) => t.id === sel) || null, [merged, sel]);
   const byNumber = (n) => merged.find((t) => String(t.number) === String(n));
-  const descendants = (id) => {
-    const out = new Set(); const walk = (x) => merged.filter((t) => t.parent_id === x).forEach((c) => { if (!out.has(c.id)) { out.add(c.id); walk(c.id); } });
-    walk(id); return out;
-  };
+  const descendants = (id) => { const out = new Set(); const walk = (x) => merged.filter((t) => t.parent_id === x).forEach((c) => { if (!out.has(c.id)) { out.add(c.id); walk(c.id); } }); walk(id); return out; };
   const toggle = (id) => { const c = new Set(collapsed); c.has(id) ? c.delete(id) : c.add(id); setCollapsed(c); };
+  const secToggle = (k) => setSecs((s) => ({ ...s, [k]: !s[k] }));
+
+  const breakdown = useMemo(() => {
+    if (!selNode || !plan) return null;
+    const dur = Number(calc.dur != null ? calc.dur : (selNode.duration_days || 1)) || 1;
+    const planStart = selNode.start_plan || plan.start_date;
+    const preds = activeLinks.filter((l) => l.succ_id === selNode.id).map((l) => {
+      const p = merged.find((t) => t.id === l.pred_id);
+      const pd = datesOf(p, calc.level ? 'level' : 'cpm');
+      let limit = null, rule = '';
+      if (p && pd.s && pd.e) {
+        if (l.type === 'FS') { limit = addW(pd.e, (l.lag || 0) + 1); rule = 'финиш ' + ru(pd.e) + ' + ' + (l.lag || 0) + ' дн. + 1 раб. день'; }
+        else if (l.type === 'SS') { limit = addW(pd.s, l.lag || 0); rule = 'старт ' + ru(pd.s) + ' + ' + (l.lag || 0) + ' дн.'; }
+        else if (l.type === 'FF') { limit = addW(pd.e, (l.lag || 0) - dur); rule = 'финиш ' + ru(pd.e) + ' + ' + (l.lag || 0) + ' − ' + dur + ' дн.'; }
+        else if (l.type === 'SF') { limit = addW(pd.s, (l.lag || 0) - dur); rule = 'старт ' + ru(pd.s) + ' + ' + (l.lag || 0) + ' − ' + dur + ' дн.'; }
+      }
+      return { l, p, limit, rule };
+    });
+    const cands = [];
+    if (calc.notBefore && planStart) cands.push({ v: planStart, why: 'плановое начало' });
+    if (calc.preds) preds.forEach((x) => { if (x.limit) cands.push({ v: x.limit, why: 'после «' + clean(x.p ? x.p.name : x.l.dep_name) + '» (' + x.l.type + ')' }); });
+    if (!cands.length && plan.start_date) cands.push({ v: plan.start_date, why: 'старт проекта' });
+    let es = null, driver = null;
+    cands.forEach((c) => { if (!es || t0(c.v) > t0(es)) { es = c.v; driver = c; } });
+    const ef = es ? addW(es, dur) : null;
+    const cpmStart = selNode.es || null, levStart = selNode.level_start || null;
+    const levShift = (levStart && cpmStart) ? diffW(cpmStart, levStart) : 0;
+    return { dur, planStart, preds, es, ef, driver, cpmStart, levStart, levShift, cands };
+  }, [selNode, plan, merged, activeLinks, calc]);
 
   const openTask = (parent) => {
     const p = parent ? byNumber(parent.number) : null;
     setTaskForm({ name: '', work_type: (p && p.work_type) || '', subproject: (p && p.subproject) || '', responsible: (p && p.responsible) || '',
-      parent: p ? String(p.number) : '', start_plan: ru((p && p.end_plan) || '') || new Date().toISOString().slice(0, 10).split('-').reverse().join('.'),
+      parent: p ? String(p.number) : '', start_plan: ru((p && p.end_plan) || '') !== '—' ? ru(p.end_plan) : iso(new Date()).split('-').reverse().join('.'),
       duration_qty: 5, duration_unit: 'Рабочие дни', status: 'Не начато', progress: 0, depends_on: p ? String(p.number) : '', link_type: 'FS', lag: 0 });
     setModal('task');
   };
@@ -221,16 +280,14 @@ export default function App() {
       status: f.status, progress: Number(f.progress) || 0,
       depends_on: f.depends_on ? Number(f.depends_on) : 0, link_type: f.link_type, lag: Number(f.lag) || 0 } });
     setModal(null); setTaskForm(null);
-    await reload(); await loadResps();
-    const created = (await call('basa.project', { id: pid }));
-    setData(created);
-    const t = created.dataset.tasks.find((x) => String(x.number) === String(r.number));
+    const fresh = await call('basa.project', { id: pid }); setData(fresh); await loadResps();
+    const t = fresh.dataset.tasks.find((x) => String(x.number) === String(r.number));
     if (t) setSel(t.id);
     toast({ text: 'Задача №' + r.number + ' создана. Не забудьте синхронизировать.', tone: 'ok' });
   });
   const startEdit = () => setEdit({ number: selNode.number, patch: {
     name: clean(selNode.raw_name || selNode.name), responsible: selNode.responsible || '', status: selNode.status || '',
-    progress: selNode.progress || 0, start_plan: ru(selNode.start_plan), duration_qty: selNode.duration_days || 1, duration_unit: 'Рабочие дни' } });
+    progress: selNode.progress || 0, start_plan: ru(selNode.start_plan) !== '—' ? ru(selNode.start_plan) : '', duration_qty: selNode.duration_days || 1, duration_unit: 'Рабочие дни' } });
   const saveWork = () => run(async () => {
     const num = edit.number, patch = edit.patch;
     setData((d) => ({ ...d, dataset: { ...d.dataset, tasks: d.dataset.tasks.map((t) => String(t.number) === String(num) ? { ...t, ...patch } : t) } }));
@@ -266,11 +323,11 @@ export default function App() {
     if (String(f.number) === String(f.depends)) throw new Error('Задача не может зависеть от самой себя');
     await call('basa.link.add', { project: pid, number: Number(f.number), depends: Number(f.depends), type: f.type, lag: Number(f.lag) || 0 });
     setModal(null); setLinkForm(null); await reload();
-    toast({ text: 'Зависимость добавлена: ' + f.type, tone: 'ok' });
+    toast({ text: f.type === 'NONE' ? 'Связь сохранена как «Нет связи» — на расчёт не влияет' : 'Зависимость добавлена: ' + f.type, tone: 'ok' });
   });
   const delLink = (l) => run(async () => {
-    await call('basa.link.del', { id: l.id }); await reload();
-    toast({ text: 'Зависимость удалена', tone: 'warn', action: { label: 'Вернуть', fn: () => run(async () => { await call('basa.link.add', { project: pid, number: l.work_number, depends: l.dep_number, type: l.link_type, lag: l.lag_days }); await reload(); }) } });
+    await call('basa.link.del', { id: linkId(l) }); await reload();
+    toast({ text: 'Связь удалена', tone: 'warn', action: { label: 'Вернуть', fn: () => run(async () => { await call('basa.link.add', { project: pid, number: l.work_number, depends: l.dep_number, type: l.type, lag: l.lag }); await reload(); }) } });
   });
   const bulkDone = () => run(async () => {
     const ids = [...bulk]; if (!ids.length) return;
@@ -288,8 +345,7 @@ export default function App() {
     if (f.id) await call('basa.resp.update', { id: f.id, patch: { name: f.name.trim(), position: f.position, email: f.email, phone: f.phone } });
     else await call('basa.resp.add', { name: f.name.trim(), position: f.position, email: f.email, phone: f.phone });
     setRespForm({ id: null, name: '', position: '', email: '', phone: '' });
-    await loadResps();
-    toast({ text: f.id ? 'Ответственный обновлён' : 'Ответственный добавлен', tone: 'ok' });
+    await loadResps(); toast({ text: f.id ? 'Ответственный обновлён' : 'Ответственный добавлен', tone: 'ok' });
   });
   const delResp = (r) => run(async () => {
     await call('basa.resp.del', { id: r.id }); await loadResps();
@@ -302,16 +358,16 @@ export default function App() {
   const installUpdate = () => run(async () => { const r = await call('update.install', upd); toast({ text: r.message, tone: 'ok' }); });
   const exportCsv = () => {
     if (!ds) return;
-    const head = '№;Задача;Вид;Подпроект;Ответственный;Начало;Окончание;Дни;Готовность;Статус;Резерв;Входит в';
+    const head = '№;Задача;Вид;Подпроект;Ответственный;План начало;План конец;Расчёт начало;Расчёт конец;Дни;Готовность;Статус;Резерв;Входит в';
     const body = rows.filter((r) => !r.kids).map(({ node: t }) => {
-      const p = t.parent_id ? merged.find((x) => x.id === t.parent_id) : null;
-      return [t.number, clean(t.name), t.work_type || '', t.subproject || '', t.responsible || '', ru(t.start_plan), ru(t.end_plan), t.duration_days || '', t.progress || 0, t.status || '', t.slack == null ? '' : t.slack, p ? clean(p.name) : ''].join(';');
+      const p = t.parent_id ? merged.find((x) => x.id === t.parent_id) : null; const d = datesOf(t, view.mode);
+      return [t.number, clean(t.name), t.work_type || '', t.subproject || '', t.responsible || '', ru(t.start_plan), ru(t.end_plan), ru(d.s), ru(d.e), t.duration_days || '', t.progress || 0, t.status || '', t.slack == null ? '' : t.slack, p ? clean(p.name) : ''].join(';');
     });
     download('works.csv', '\ufeff' + [head, ...body].join('\n'), 'text/csv;charset=utf-8');
     toast({ text: 'Выгружено строк: ' + body.length, tone: 'ok' });
   };
   const exportSvg = () => { if (!ganttRef.current) return; download('gantt.svg', new XMLSerializer().serializeToString(ganttRef.current), 'image/svg+xml'); toast({ text: 'Диаграмма сохранена', tone: 'ok' }); };
-  const resetView = () => { setView({ dayW: 13, rowH: 26, grid: true, labels: true, critOnly: false, showDone: true, accent: '#2f7dff' }); setFilter('all'); setSort('tree'); setQuery(''); setCollapsed(new Set()); toast({ text: 'Вид сброшен' }); };
+  const resetView = () => { setView({ dayW: 13, rowH: 26, grid: true, labels: true, ghost: true, critOnly: false, showDone: true, mode: 'level', accent: '#2f7dff' }); setFilter('all'); setSort('tree'); setQuery(''); setCollapsed(new Set()); toast({ text: 'Вид сброшен' }); };
 
   const stats = useMemo(() => {
     const t = (plan && plan.tasks) || [];
@@ -333,6 +389,14 @@ export default function App() {
         {respNames.map((n) => <option key={n} value={n}>{n}</option>)}
       </select>
       <button className="btn icon cyan" title="Справочник ответственных" onClick={() => { setRespForm({ id: null, name: '', position: '', email: '', phone: '' }); setModal('resp'); }}>＋</button>
+    </div>
+  );
+  const Sec = ({ id, title, count, children }) => (
+    <div className="sec">
+      <button className={'sec-h' + (secs[id] ? ' open' : '')} onClick={() => secToggle(id)} aria-expanded={!!secs[id]}>
+        <span className="ar">▶</span>{title}{count != null && <span className="cnt">{count}</span>}
+      </button>
+      {secs[id] && <div className="sec-b">{children}</div>}
     </div>
   );
 
@@ -366,10 +430,14 @@ export default function App() {
         <select className="mini" value={sort} onChange={(e) => setSort(e.target.value)}>
           <option value="tree">Дерево</option><option value="start">По дате</option><option value="slack">По резерву</option><option value="progress">По готовности</option><option value="name">По алфавиту</option>
         </select>
+        <select className="mini" value={view.mode} onChange={(e) => setView({ ...view, mode: e.target.value })} title="Какие даты показывать">
+          <option value="level">Даты: с людьми</option><option value="cpm">Даты: CPM</option><option value="plan">Даты: план</option>
+        </select>
         <div className="tool"><label>Масштаб</label><input type="range" min="6" max="34" value={view.dayW} onChange={(e) => setView({ ...view, dayW: +e.target.value })} /><span className="val">{view.dayW}</span></div>
         <div className="tool"><label>Строки</label><input type="range" min="18" max="42" value={view.rowH} onChange={(e) => setView({ ...view, rowH: +e.target.value })} /><span className="val">{view.rowH}</span></div>
         <div className="tool"><Sw on={view.grid} set={(v) => setView({ ...view, grid: v })}>Сетка</Sw></div>
         <div className="tool"><Sw on={view.labels} set={(v) => setView({ ...view, labels: v })}>Подписи</Sw></div>
+        <div className="tool"><Sw on={view.ghost} set={(v) => setView({ ...view, ghost: v })}>План-подложка</Sw></div>
         <div className="tool"><Sw on={view.critOnly} set={(v) => setView({ ...view, critOnly: v })}>Критические</Sw></div>
         <div className="tool"><Sw on={view.showDone} set={(v) => setView({ ...view, showDone: v })}>Выполненные</Sw></div>
         <div className="tool"><label>Акцент</label><input type="color" value={view.accent} onChange={(e) => setView({ ...view, accent: e.target.value })} /></div>
@@ -398,7 +466,7 @@ export default function App() {
             {rows.map(({ node, depth, kids, open }, i) => {
               const pct = node.agg && node.agg.kids ? node.agg.progress : (node.progress || 0);
               const color = node.critical ? '#ff4d5e' : pct >= 100 ? '#2fd07a' : hue(node);
-              const depCount = links.filter((l) => l.succ_id === node.id).length;
+              const depCount = activeLinks.filter((l) => l.succ_id === node.id).length;
               return (
                 <div key={node.id} draggable
                   className={'row' + (sel === node.id ? ' on' : '') + (kids ? ' grp' : '') + (dragOver === node.id ? ' drop' : '') + (dragId === node.id ? ' drag' : '')}
@@ -423,8 +491,7 @@ export default function App() {
             onDragOver={(e) => { if (dragId) { e.preventDefault(); setRootDrop(true); } }}
             onDragLeave={() => setRootDrop(false)}
             onDrop={(e) => { e.preventDefault(); const src = dragId; setDragId(null); setRootDrop(false); if (src) reparent(src, null); }}>
-            <span>Задач: {ds ? ds.tasks.length : 0} · связей: {links.length}</span>
-            <span className="muted">сюда — в корень</span>
+            <span>Задач: {ds ? ds.tasks.length : 0} · связей: {activeLinks.length}</span><span className="muted">сюда — в корень</span>
           </div>
         </aside>
 
@@ -440,9 +507,9 @@ export default function App() {
           {tab === 'plan' && (plan ? (
             <>
               <div className="kpis">
-                <div className="kpi" style={{ '--k': '#2f7dff' }}><u>Финиш с людьми</u><b>{plan.finish_leveled}</b><s>CPM: {plan.finish_cpm}</s>
+                <div className="kpi" style={{ '--k': '#2f7dff' }}><u>Финиш с людьми</u><b>{ru(plan.finish_leveled)}</b><s>CPM: {ru(plan.finish_cpm)}</s>
                   <div className="spark">{[6, 9, 12, 8, 14, 11, 16, 10].map((h, i) => <i key={i} style={{ height: h + 'px' }} />)}</div></div>
-                <div className="kpi" style={{ '--k': plan.deficit_days > 0 ? '#ff4d5e' : '#2fd07a' }}><u>Срок проекта</u><b>{plan.deadline}</b>
+                <div className="kpi" style={{ '--k': plan.deficit_days > 0 ? '#ff4d5e' : '#2fd07a' }}><u>Срок проекта</u><b>{ru(plan.deadline)}</b>
                   <s style={{ color: plan.deficit_days > 0 ? '#ffb3ba' : '#a9f0cb' }}>{plan.deficit_days > 0 ? 'опоздание ' + plan.deficit_days + ' дн.' : 'в срок'}</s></div>
                 <div className="kpi" style={{ '--k': '#22d3ee' }}><u>Готовность</u><b>{stats.avg}%</b><s>{stats.done} из {stats.total} завершено</s>
                   <div className="prog" style={{ marginTop: 8 }}><i style={{ width: stats.avg + '%' }} /></div></div>
@@ -450,17 +517,19 @@ export default function App() {
                 <div className="kpi" style={{ '--k': '#a78bfa' }}><u>Пересечения людей</u><b>{stats.conflicts}</b><s>дней с перегрузкой</s></div>
               </div>
               <div className="card">
-                <h3>Диаграмма Ганта<span className="sp"><button className="btn sm" onClick={() => openTask()}>＋ Задача</button><button className="btn sm" onClick={() => openLink()}>＋ Зависимость</button></span></h3>
+                <h3>Диаграмма Ганта · {view.mode === 'plan' ? 'плановые даты' : view.mode === 'cpm' ? 'расчёт CPM' : 'с учётом людей'}
+                  <span className="sp"><button className="btn sm" onClick={() => openTask()}>＋ Задача</button><button className="btn sm" onClick={() => openLink()}>＋ Зависимость</button></span></h3>
                 <div className="legend">
                   {Object.entries(meta.stages || {}).map(([k, v]) => <span key={k}><i style={{ background: HUE[k] || '#2f7dff' }} />{v}</span>)}
                   <span><i style={{ background: '#ff4d5e' }} />критический путь</span><span><i style={{ background: '#22d3ee' }} />сегодня</span>
+                  <span><i style={{ background: '#7f93ad' }} />плановые сроки (подложка)</span>
                 </div>
                 <Gantt plan={plan} rows={rows} view={view} innerRef={ganttRef} />
               </div>
               <div className="grid2">
                 <div className="card"><h3>Сценарии «успеть в срок»</h3>
                   <table><thead><tr><th>Сценарий</th><th>Финиш</th><th>Выигрыш</th><th>Итог</th></tr></thead><tbody>
-                    {(plan.scenarios || []).map((x) => <tr key={x.key}><td>{tidy(x.title)}</td><td>{x.finish_date}</td><td>−{x.gain_days} дн.</td>
+                    {(plan.scenarios || []).map((x) => <tr key={x.key}><td>{tidy(x.title)}</td><td>{ru(x.finish_date)}</td><td>−{x.gain_days} дн.</td>
                       <td><span className={'tag ' + (x.meets_deadline ? 'done' : 'crit')}>{x.meets_deadline ? 'в срок' : 'не успеть'}</span></td></tr>)}
                   </tbody></table>
                 </div>
@@ -482,17 +551,19 @@ export default function App() {
                   <table><thead><tr>
                     <th style={{ width: 30 }}><input type="checkbox" checked={bulk.size > 0 && bulk.size === rows.filter((r) => !r.kids).length}
                       onChange={(e) => setBulk(e.target.checked ? new Set(rows.filter((r) => !r.kids).map((r) => r.node.id)) : new Set())} /></th>
-                    <th>Задача</th><th>Входит в</th><th>Вид</th><th>Начало</th><th>Окончание</th><th>Дни</th><th>Готовность</th><th>Ответственный</th><th>Резерв</th>
+                    <th>Задача</th><th>Входит в</th><th>План</th><th>Расчёт</th><th>Дни</th><th>Готовность</th><th>Ответственный</th><th>Резерв</th>
                   </tr></thead><tbody>
                     {rows.filter((r) => !r.kids).map(({ node: t }) => {
-                      const p = t.parent_id ? merged.find((x) => x.id === t.parent_id) : null;
+                      const p = t.parent_id ? merged.find((x) => x.id === t.parent_id) : null; const d = datesOf(t, view.mode);
                       return (
                         <tr key={t.id} className={sel === t.id ? 'on' : ''} onClick={() => { setSel(t.id); setEdit(null); }} style={{ cursor: 'pointer' }}>
                           <td onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={bulk.has(t.id)}
                             onChange={(e) => { const c = new Set(bulk); e.target.checked ? c.add(t.id) : c.delete(t.id); setBulk(c); }} /></td>
                           <td style={{ color: '#e9f0fa' }}>{clean(t.name)}</td>
                           <td className="muted">{p ? clean(p.name) : '—'}</td>
-                          <td>{t.work_type || '—'}</td><td>{ru(t.start_plan) || '—'}</td><td>{ru(t.end_plan) || '—'}</td><td>{t.duration_days || '—'}</td>
+                          <td style={{ whiteSpace: 'nowrap' }}>{ru(t.start_plan)} → {ru(t.end_plan)}</td>
+                          <td style={{ whiteSpace: 'nowrap', color: '#bcd6ff' }}>{ru(d.s)} → {ru(d.e)}</td>
+                          <td>{t.duration_days || '—'}</td>
                           <td><div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><div className="prog"><i style={{ width: (t.progress || 0) + '%' }} /></div><span className="muted">{t.progress || 0}%</span></div></td>
                           <td>{t.responsible || '—'}</td>
                           <td><span className={'tag ' + (t.critical ? 'crit' : '')}>{t.slack == null ? '—' : t.slack + ' дн.'}</span></td>
@@ -507,20 +578,21 @@ export default function App() {
 
           {tab === 'links' && ds && (
             <>
-              <div className="hint"><b>Как читать связи.</b> FS — преемник начинается после окончания предшественника (например, «Производство» после «Проектирования»). SS — старт к старту, FF — финиш к финишу, SF — старт после финиша. Лаг — пауза в днях между ними. Перетащите задачу в дереве, чтобы сделать её подзадачей — это иерархия, а не зависимость.</div>
-              <div className="card"><h3>Зависимости проекта<span className="sp"><button className="btn sm cyan" onClick={() => openLink()}>＋ Зависимость</button></span></h3>
-                {links.length ? (
-                  <table><thead><tr><th>Задача (преемник)</th><th>Тип</th><th>Зависит от</th><th>Лаг</th><th></th></tr></thead><tbody>
-                    {links.map((l) => (
+              <div className="hint"><b>Типы связей.</b> FS — преемник стартует после финиша предшественника (например, «Производство» после «Проектирования»). SS — старт к старту, FF — финиш к финишу, SF — старт после финиша. <b>Нет связи</b> — запись хранится, но на расчёт дат не влияет. Лаг — пауза в днях. Иерархия («входит в задачу») задаётся перетаскиванием в дереве и на расчёт не влияет.</div>
+              <div className="card"><h3>Связи проекта<span className="sp"><button className="btn sm cyan" onClick={() => openLink()}>＋ Зависимость</button></span></h3>
+                {allLinks.length ? (
+                  <table><thead><tr><th>Задача (преемник)</th><th>Тип</th><th>Зависит от</th><th>Лаг</th><th>Влияние</th><th></th></tr></thead><tbody>
+                    {allLinks.map((l) => (
                       <tr key={l.id}>
                         <td style={{ color: '#e9f0fa' }}>{clean(l.work_name)}</td>
-                        <td><span className={'tag ' + String(l.type || 'FS').toLowerCase()}>{l.type} · {(LINKS.find((x) => x[0] === l.type) || [, ''])[1]}</span></td>
+                        <td><span className={'tag ' + String(l.type).toLowerCase()}>{l.type} · {linkLabel(l.type)}</span></td>
                         <td>{clean(l.dep_name)}</td><td>{l.lag || 0} дн.</td>
+                        <td>{l.type === 'NONE' ? <span className="tag none">не влияет</span> : <span className="tag done">сдвигает даты</span>}</td>
                         <td><button className="btn sm danger" onClick={() => delLink(l)}>Удалить</button></td>
                       </tr>
                     ))}
                   </tbody></table>
-                ) : <div className="empty"><b>Зависимостей пока нет</b>Свяжите «Производство» с «Проектированием» — план начнёт считаться по цепочке.</div>}
+                ) : <div className="empty"><b>Связей пока нет</b>Свяжите «Производство» с «Проектированием» по FS — план начнёт считаться по цепочке.</div>}
               </div>
             </>
           )}
@@ -538,7 +610,7 @@ export default function App() {
               <div className="card"><h3>Пересечения по людям</h3>
                 {((plan && plan.conflicts) || []).length ? (
                   <table><thead><tr><th>Дата</th><th>Кто</th><th>Загрузка</th><th>Задачи</th></tr></thead><tbody>
-                    {plan.conflicts.map((c, i) => <tr key={i}><td>{c.date}</td><td>{tidy(c.name || c.resource)}</td>
+                    {plan.conflicts.map((c, i) => <tr key={i}><td>{ru(c.date)}</td><td>{tidy(c.name || c.resource)}</td>
                       <td><span className="tag crit">{Number(c.units || 0).toFixed(2)} / {c.capacity}</span></td>
                       <td className="muted">{tidy(Array.isArray(c.tasks) ? c.tasks.join('; ') : c.tasks)}</td></tr>)}
                   </tbody></table>
@@ -579,13 +651,13 @@ export default function App() {
                 <div className="drow"><button className="btn primary" onClick={() => run(async () => { await persist(); setSecret(''); toast({ text: 'Настройки сохранены', tone: 'ok' }); })}>Сохранить</button>
                   <button className="btn" onClick={refresh}>Загрузить базу</button></div>
               </div>
-              <div className="card"><h3>Как это работает</h3>
+              <div className="card"><h3>Как считается план</h3>
                 <ul className="list">
-                  <li>База: <b>{cfg.basa_dir}/projects.db.gz</b> — та же, что у «Управления проектами».</li>
-                  <li>Иерархия: перетащите задачу на другую в дереве или выберите «Входит в задачу» в карточке.</li>
-                  <li>Зависимость: карточка задачи → «Зависимости» → «＋», либо вкладка «Связи».</li>
-                  <li>Ответственный выбирается из справочника, кнопка «＋» открывает его редактирование.</li>
-                  <li>Клавиши: <b>/</b> — поиск, <b>Ctrl+N</b> — новая задача, <b>Esc</b> — закрыть.</li>
+                  <li><b>Расчётное начало</b> = максимум из планового начала и ограничений предшественников.</li>
+                  <li><b>FS</b>: финиш предшественника + лаг + 1 рабочий день. <b>SS</b>: его старт + лаг. <b>FF/SF</b>: финиш/старт + лаг − длительность.</li>
+                  <li><b>Окончание</b> = начало + длительность в рабочих днях (сб и вс пропускаются).</li>
+                  <li><b>С учётом людей</b> задачи одного исполнителя разносятся по времени — отсюда сдвиг относительно CPM.</li>
+                  <li>Карточка задачи → «Сроки и расчёт» показывает всю цепочку по шагам.</li>
                 </ul>
               </div>
             </div>
@@ -594,68 +666,115 @@ export default function App() {
 
         {selNode && (
           <section className="drawer">
-            <h2>{clean(selNode.name)}</h2>
-            <div className="sub">№ {selNode.number} · {selNode.work_type || selNode.stage_ru || 'задача'} · {selNode.subproject || 'без подпроекта'}</div>
-            <div className="meta">
-              <u>План</u><span>{ru(selNode.start_plan) || '—'} → {ru(selNode.end_plan) || '—'}</span>
-              <u>Расчёт</u><span>{selNode.level_start || '—'} → {selNode.level_end || '—'}</span>
-              <u>Факт</u><span>{ru(selNode.start_fact) || '—'} → {ru(selNode.end_fact) || '—'}</span>
-              <u>Резерв</u><span style={{ color: selNode.critical ? '#ffb3ba' : '#a9f0cb' }}>{selNode.slack == null ? '—' : selNode.slack + ' дн.'}</span>
+            <div className="dhead">
+              <div className="grow">
+                <h2>{clean(selNode.name)}</h2>
+                <div className="sub">№ {selNode.number} · {selNode.work_type || selNode.stage_ru || 'задача'} · {selNode.subproject || 'без подпроекта'}</div>
+              </div>
+              <button className="chev" title="Закрыть карточку" onClick={() => { setSel(null); setEdit(null); }}>✕</button>
             </div>
 
-            {!edit ? (
-              <div className="drow">
-                <button className="btn primary" onClick={startEdit}>Изменить</button>
-                <button className="btn green" onClick={() => openTask(selNode)}>＋ Подзадача</button>
-                <button className="btn danger" onClick={delWork}>Удалить</button>
-                <button className="btn" onClick={() => setSel(null)}>Закрыть</button>
+            <Sec id="dates" title="Сроки и расчёт">
+              <div className="meta">
+                <u>План</u><b>{ru(selNode.start_plan)} → {ru(selNode.end_plan)}</b>
+                <u>Расчёт CPM</u><b style={{ color: '#bcd6ff' }}>{ru(selNode.es)} → {ru(selNode.ef)}</b>
+                <u>С людьми</u><b style={{ color: '#22d3ee' }}>{ru(selNode.level_start)} → {ru(selNode.level_end)}</b>
+                <u>Факт</u><b>{ru(selNode.start_fact)} → {ru(selNode.end_fact)}</b>
+                <u>Резерв</u><b style={{ color: selNode.critical ? '#ffb3ba' : '#a9f0cb' }}>{selNode.slack == null ? '—' : selNode.slack + ' дн.'}</b>
               </div>
-            ) : (
-              <>
-                <div className="fld"><label>Наименование</label><input className="inp" value={edit.patch.name} onChange={(e) => setEdit({ ...edit, patch: { ...edit.patch, name: e.target.value } })} /></div>
-                <div className="fld"><label>Ответственный</label><RespCombo value={edit.patch.responsible} onChange={(v) => setEdit({ ...edit, patch: { ...edit.patch, responsible: v } })} /></div>
-                <div className="fld"><label>Статус</label>
-                  <select className="inp" value={edit.patch.status} onChange={(e) => setEdit({ ...edit, patch: { ...edit.patch, status: e.target.value } })}>
-                    {Array.from(new Set(['Не начато', 'В работе', 'Выполнено', ...uniq('status'), edit.patch.status].filter(Boolean))).map((s) => <option key={s} value={s}>{s}</option>)}
-                  </select></div>
-                <div className="fld"><label>Готовность: {edit.patch.progress}%</label>
-                  <input className="rng" type="range" min="0" max="100" step="5" value={edit.patch.progress} onChange={(e) => setEdit({ ...edit, patch: { ...edit.patch, progress: +e.target.value } })} /></div>
-                <div className="two">
-                  <div className="fld"><label>Начало (ДД.ММ.ГГГГ)</label><input className="inp" value={edit.patch.start_plan} onChange={(e) => setEdit({ ...edit, patch: { ...edit.patch, start_plan: e.target.value } })} placeholder="15.01.2026" /></div>
-                  <div className="fld"><label>Длительность</label><input className="inp" type="number" min="0" value={edit.patch.duration_qty} onChange={(e) => setEdit({ ...edit, patch: { ...edit.patch, duration_qty: +e.target.value } })} /></div>
+              {breakdown && (
+                <div className="calc">
+                  <div className="r"><span className="k">Плановое начало</span><span className="v">{ru(breakdown.planStart)}</span></div>
+                  {breakdown.preds.length === 0 && <div className="r"><span className="k">Предшественники</span><span className="v">нет</span></div>}
+                  {breakdown.preds.map((x) => (
+                    <div className="r" key={x.l.id}>
+                      <span className="k"><span className={'tag ' + String(x.l.type).toLowerCase()}>{x.l.type}</span> {clean(x.p ? x.p.name : x.l.dep_name)}<br /><span style={{ fontSize: 11 }}>{x.rule || 'нет дат у предшественника'}</span></span>
+                      <span className="v">{x.limit ? ru(x.limit) : '—'}</span>
+                    </div>
+                  ))}
+                  <div className="r"><span className="k">Расчётное начало = max(ограничения)</span><span className="v hi">{ru(breakdown.es)}</span></div>
+                  <div className="r"><span className="k">Длительность</span><span className="v">{breakdown.dur} раб. дн.</span></div>
+                  <div className="r"><span className="k">Расчётное окончание</span><span className="v hi">{ru(breakdown.ef)}</span></div>
+                  {breakdown.levShift > 0 && <div className="r"><span className="k">Сдвиг выравниванием людей</span><span className="v warnv">+{breakdown.levShift} раб. дн.</span></div>}
+                  <div className="formula">
+                    <b>ES</b> = max(план{breakdown.preds.length ? ', предшественники' : ''}) · <b>EF</b> = ES + длительность (раб. дни)<br />
+                    FS: финиш + лаг + 1 · SS: старт + лаг · FF/SF: финиш/старт + лаг − длительность
+                  </div>
+                  {breakdown.driver && breakdown.es && breakdown.planStart && t0(breakdown.es) > t0(breakdown.planStart) ? (
+                    <div className="shift">Начало сдвинуто с {ru(breakdown.planStart)} на {ru(breakdown.es)} — ограничение: {breakdown.driver.why}. Отключите «Учитывать предшественников», чтобы увидеть расчёт от плановой даты.</div>
+                  ) : (
+                    <div className="shift ok">Расчёт стартует от плановой даты {ru(breakdown.planStart)} — предшественники не сдвигают начало.</div>
+                  )}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 7, marginTop: 11 }}>
+                    <Sw on={calc.preds} set={(v) => setCalc({ ...calc, preds: v })}>Учитывать предшественников</Sw>
+                    <Sw on={calc.notBefore} set={(v) => setCalc({ ...calc, notBefore: v })}>Не раньше планового начала</Sw>
+                    <Sw on={calc.level} set={(v) => setCalc({ ...calc, level: v })}>Брать даты предшественников с учётом людей</Sw>
+                  </div>
+                  <div className="fld" style={{ marginTop: 10 }}>
+                    <label>Длительность для сценария: {breakdown.dur} раб. дн.</label>
+                    <input className="rng" type="range" min="1" max="180" value={breakdown.dur} onChange={(e) => setCalc({ ...calc, dur: +e.target.value })} />
+                  </div>
+                  <div className="r" style={{ borderTop: '1px solid var(--line)', paddingTop: 8 }}>
+                    <span className="k">Ваш сценарий</span>
+                    <span className="v hi">{ru(breakdown.es)} → {ru(breakdown.ef)}</span>
+                  </div>
+                  {calc.dur != null && <button className="btn sm" style={{ marginTop: 8 }} onClick={() => setCalc({ ...calc, dur: null })}>Вернуть исходную длительность</button>}
                 </div>
-                <div className="fld"><label>Единица</label><select className="inp" value={edit.patch.duration_unit} onChange={(e) => setEdit({ ...edit, patch: { ...edit.patch, duration_unit: e.target.value } })}>{UNITS.map((u) => <option key={u}>{u}</option>)}</select></div>
-                <div className="drow"><button className="btn primary" onClick={saveWork}>Сохранить</button><button className="btn" onClick={() => setEdit(null)}>Отмена</button></div>
-              </>
-            )}
+              )}
+            </Sec>
 
-            <div className="sec">
-              <h4>Иерархия</h4>
+            <Sec id="edit" title="Правка задачи">
+              {!edit ? (
+                <div className="drow" style={{ marginTop: 0 }}>
+                  <button className="btn primary" onClick={startEdit}>Изменить</button>
+                  <button className="btn green" onClick={() => openTask(selNode)}>＋ Подзадача</button>
+                  <button className="btn danger" onClick={delWork}>Удалить</button>
+                </div>
+              ) : (
+                <>
+                  <div className="fld"><label>Наименование</label><input className="inp" value={edit.patch.name} onChange={(e) => setEdit({ ...edit, patch: { ...edit.patch, name: e.target.value } })} /></div>
+                  <div className="fld"><label>Ответственный</label><RespCombo value={edit.patch.responsible} onChange={(v) => setEdit({ ...edit, patch: { ...edit.patch, responsible: v } })} /></div>
+                  <div className="fld"><label>Статус</label>
+                    <select className="inp" value={edit.patch.status} onChange={(e) => setEdit({ ...edit, patch: { ...edit.patch, status: e.target.value } })}>
+                      {Array.from(new Set(['Не начато', 'В работе', 'Выполнено', ...uniq('status'), edit.patch.status].filter(Boolean))).map((s) => <option key={s} value={s}>{s}</option>)}
+                    </select></div>
+                  <div className="fld"><label>Готовность: {edit.patch.progress}%</label>
+                    <input className="rng" type="range" min="0" max="100" step="5" value={edit.patch.progress} onChange={(e) => setEdit({ ...edit, patch: { ...edit.patch, progress: +e.target.value } })} /></div>
+                  <div className="two">
+                    <div className="fld"><label>Начало (ДД.ММ.ГГГГ)</label><input className="inp" value={edit.patch.start_plan} onChange={(e) => setEdit({ ...edit, patch: { ...edit.patch, start_plan: e.target.value } })} placeholder="13.11.2026" /></div>
+                    <div className="fld"><label>Длительность</label><input className="inp" type="number" min="0" value={edit.patch.duration_qty} onChange={(e) => setEdit({ ...edit, patch: { ...edit.patch, duration_qty: +e.target.value } })} /></div>
+                  </div>
+                  <div className="fld"><label>Единица</label><select className="inp" value={edit.patch.duration_unit} onChange={(e) => setEdit({ ...edit, patch: { ...edit.patch, duration_unit: e.target.value } })}>{UNITS.map((u) => <option key={u}>{u}</option>)}</select></div>
+                  <div className="drow"><button className="btn primary" onClick={saveWork}>Сохранить</button><button className="btn" onClick={() => setEdit(null)}>Отмена</button></div>
+                </>
+              )}
+            </Sec>
+
+            <Sec id="hier" title="Иерархия" count={'подзадач: ' + descendants(selNode.id).size}>
               <div className="fld"><label>Входит в задачу</label>
                 <select className="inp" value={selNode.parent_id ? (merged.find((t) => t.id === selNode.parent_id) || {}).number || '' : ''}
                   onChange={(e) => reparent(selNode.id, e.target.value ? (byNumber(e.target.value) || {}).id : null)}>
                   <option value="">— корневая задача —</option>
                   {merged.filter((t) => t.id !== selNode.id && !descendants(selNode.id).has(t.id)).map((t) => <option key={t.id} value={t.number}>{clean(t.name)}</option>)}
                 </select></div>
-              <div className="muted">Подзадач: {descendants(selNode.id).size}</div>
-            </div>
+              <div className="muted">Иерархия группирует работы в дереве и не влияет на расчёт дат.</div>
+            </Sec>
 
-            <div className="sec">
-              <h4>Зависимости</h4>
-              {links.filter((l) => l.succ_id === selNode.id).map((l) => (
+            <Sec id="deps" title="Зависимости" count={allLinks.filter((l) => l.succ_id === selNode.id).length}>
+              {allLinks.filter((l) => l.succ_id === selNode.id).map((l) => (
                 <div className="dep" key={l.id}>
                   <span className={'tag ' + String(l.type).toLowerCase()}>{l.type}</span>
                   <span className="t" title={clean(l.dep_name)}>{clean(l.dep_name)}</span>
-                  <span className="muted">{l.lag || 0} дн.</span>
+                  <span className="muted">{l.type === 'NONE' ? 'не влияет' : (l.lag || 0) + ' дн.'}</span>
                   <button className="btn sm danger" onClick={() => delLink(l)}>×</button>
                 </div>
               ))}
-              {!links.filter((l) => l.succ_id === selNode.id).length && <div className="muted" style={{ marginBottom: 8 }}>Задача ни от чего не зависит.</div>}
+              {!allLinks.filter((l) => l.succ_id === selNode.id).length && <div className="muted" style={{ marginBottom: 8 }}>Задача ни от чего не зависит.</div>}
               <button className="btn sm cyan" onClick={() => openLink(selNode.number)}>＋ Зависимость</button>
-              {links.filter((l) => l.pred_id === selNode.id).length > 0 && (
-                <div className="muted" style={{ marginTop: 8 }}>От этой задачи зависят: {links.filter((l) => l.pred_id === selNode.id).map((l) => clean(l.work_name)).join(', ')}</div>
+              {allLinks.filter((l) => l.pred_id === selNode.id).length > 0 && (
+                <div className="muted" style={{ marginTop: 8 }}>От этой задачи зависят: {allLinks.filter((l) => l.pred_id === selNode.id).map((l) => clean(l.work_name) + ' (' + l.type + ')').join(', ')}</div>
               )}
-            </div>
+            </Sec>
           </section>
         )}
       </div>
@@ -731,6 +850,7 @@ export default function App() {
                   {LINKS.map(([k, v]) => <option key={k} value={k}>{k} · {v}</option>)}</select></div>
               </div>
               <div className="fld" style={{ maxWidth: 200 }}><label>Лаг, дней</label><input className="inp" type="number" value={taskForm.lag} onChange={(e) => setTaskForm({ ...taskForm, lag: +e.target.value })} /></div>
+              {taskForm.link_type === 'NONE' && <div className="hint">«Нет связи» — запись сохранится в базе, но расчёт дат не изменится.</div>}
             </div>
             <div className="foot"><button className="btn" onClick={() => setModal(null)}>Отмена</button><button className="btn primary" onClick={createTask}>Создать задачу</button></div>
           </div>
@@ -741,7 +861,7 @@ export default function App() {
         <div className="backdrop" onClick={(e) => { if (e.target === e.currentTarget) setModal(null); }}>
           <div className="modal" style={{ width: 'min(620px,96vw)' }}>
             <h2>Новая зависимость</h2>
-            <div className="sub">Пример: «Производство» зависит от «Проектирования» по типу FS — производство начнётся после окончания проектирования.</div>
+            <div className="sub">Пример: «Производство» зависит от «Проектирования» по FS — производство начнётся после окончания проектирования.</div>
             <div className="fld"><label>Задача-преемник (которая зависит)</label>
               <select className="inp" value={linkForm.number} onChange={(e) => setLinkForm({ ...linkForm, number: e.target.value })}>
                 <option value="">— выберите —</option>
@@ -755,10 +875,10 @@ export default function App() {
             <div className="two">
               <div className="fld"><label>Тип связи</label><select className="inp" value={linkForm.type} onChange={(e) => setLinkForm({ ...linkForm, type: e.target.value })}>
                 {LINKS.map(([k, v]) => <option key={k} value={k}>{k} · {v}</option>)}</select></div>
-              <div className="fld"><label>Лаг, дней</label><input className="inp" type="number" value={linkForm.lag} onChange={(e) => setLinkForm({ ...linkForm, lag: +e.target.value })} /></div>
+              <div className="fld"><label>Лаг, дней</label><input className="inp" type="number" disabled={linkForm.type === 'NONE'} value={linkForm.type === 'NONE' ? 0 : linkForm.lag} onChange={(e) => setLinkForm({ ...linkForm, lag: +e.target.value })} /></div>
             </div>
-            <div className="hint">Циклы запрещены: если связь замыкает цепочку, приложение сообщит об этом и не сохранит её.</div>
-            <div className="foot"><button className="btn" onClick={() => setModal(null)}>Отмена</button><button className="btn primary" onClick={addLink}>Создать связь</button></div>
+            <div className="hint">{linkForm.type === 'NONE' ? '«Нет связи» — связь хранится в базе и видна в списке, но на расчёт дат не влияет.' : 'Циклы запрещены: если связь замыкает цепочку, приложение сообщит об этом и не сохранит её.'}</div>
+            <div className="foot"><button className="btn" onClick={() => setModal(null)}>Отмена</button><button className="btn primary" onClick={addLink}>Сохранить связь</button></div>
           </div>
         </div>
       )}

@@ -2,7 +2,7 @@
 const pad = (n) => String(n).padStart(2, '0');
 const nowIso = () => new Date().toISOString().slice(0, 19);
 const UNITS = ['Календарные дни', 'Рабочие дни', 'Недели'];
-const LINK_TYPES = ['FS', 'SS', 'FF', 'SF'];
+const LINK_TYPES = ['FS', 'SS', 'FF', 'SF', 'NONE'];
 const toRu = (iso) => { if (!iso) return ''; const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso); return m ? m[3] + '.' + m[2] + '.' + m[1] : iso; };
 
 function endDate(startRu, qty, unit) {
@@ -144,7 +144,7 @@ async function addLink(db, pid, number, depNumber, type, lag, device) {
   const links = await db.all('SELECT work_id, depends_on FROM plan_fact_links WHERE project_id=?', [pid]);
   const preds = new Map();
   links.forEach((l) => { const a = preds.get(l.work_id) || []; a.push(l.depends_on); preds.set(l.work_id, a); });
-  const stack = [d.id], seen = new Set();
+  const stack = t === 'NONE' ? [] : [d.id], seen = new Set();
   while (stack.length) { const x = stack.pop(); if (x === w.id) throw new Error('Такая связь создаёт цикл зависимостей'); if (seen.has(x)) continue; seen.add(x); (preds.get(x) || []).forEach((y) => stack.push(y)); }
   if ((await db.all('SELECT id FROM plan_fact_links WHERE project_id=? AND work_id=? AND depends_on=?', [pid, w.id, d.id])).length)
     throw new Error('Такая зависимость уже есть');

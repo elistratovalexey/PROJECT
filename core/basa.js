@@ -101,8 +101,15 @@ async function readProject(db, id) {
     tasks,
     deps: deps.map((d) => {
       const s = tasks.find((t) => t.id === d.succ_id), p = tasks.find((t) => t.id === d.pred_id);
-      return Object.assign({}, d, { work_number: s ? s.number : null, work_name: s ? s.name : '—', dep_number: p ? p.number : null, dep_name: p ? p.name : '—' });
+      return Object.assign({}, d, { raw_id: Number(String(d.id).replace(/^ln/, '')), work_number: s ? s.number : null, work_name: s ? s.name : '—', dep_number: p ? p.number : null, dep_name: p ? p.name : '—' });
     }),
+    links_all: links.map((l) => {
+      const s = tasks.find((t) => t.id === 'pf' + l.work_id), p = tasks.find((t) => t.id === 'pf' + l.depends_on);
+      const ty = l.link_type || 'FS';
+      return { id: 'ln' + l.id, raw_id: l.id, pred_id: 'pf' + l.depends_on, succ_id: 'pf' + l.work_id,
+        type: ty, lag: Number(l.lag_days) || 0, active: ty !== 'NONE',
+        work_number: s ? s.number : null, work_name: s ? s.name : '—', dep_number: p ? p.number : null, dep_name: p ? p.name : '—' };
+    }).filter((l) => l.work_number != null && l.dep_number != null),
     alloc: alloc.map((a) => Object.assign({}, a, { res_id: a.resource_id, load: a.units })),
     resources: resources.map((r) => Object.assign({}, r, { title: r.name, role_ru: r.role, department: r.department || '' })),
     source: 'Basa_project / plan_fact'
