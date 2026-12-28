@@ -84,7 +84,14 @@ export default function App() {
   const delWork = () => run(async () => { await call('basa.delete', { project: pid, number: selNode.number }); setData(await call('basa.project', { id: pid })); setSel(null); });
   const open = (id) => run(async () => { setPid(id); setSel(null); setCollapsed(new Set()); setData(await call('basa.project', { id })); });
 
-  useEffect(() => { run(async () => { setMeta(await call('meta')); setCfg(await call('settings.get')); }); }, []);
+  useEffect(() => { run(async () => {
+    setMeta(await call('meta'));
+    const st = await call('settings.get'); setCfg(st);
+    if (!st.sync_user || !st.has_secret) { setMsg('Заполните логин и пароль облака в «Настройках», затем «Обновить из облака».'); return; }
+    try { await call('basa.sync'); } catch (e) { setErr('Автосинхронизация: ' + e.message); }
+    const l = await call('basa.refresh'); setProjects(l.projects);
+    if (l.projects.length) { const id = l.projects[0].id; setPid(id); setData(await call('basa.project', { id })); }
+  }); }, []);
   useEffect(() => { if (projects.length && !data) open(pid || projects[0].id); }, [projects]);
 
   const plan = data && data.plan, ds = data && data.dataset;
