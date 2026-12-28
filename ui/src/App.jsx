@@ -7,78 +7,57 @@ const call = (m, a) => {
 };
 const D = 86400000;
 const t0 = (s) => new Date(s + 'T00:00:00Z').getTime();
-const clean = (s) => {
-  const v = String(s == null ? '' : s);
-  const r = v.replace(/^\s*(?:№\s*)?\d+(?:\.\d+)*[.)]?\s+/, '').trim();
-  return r || v;
-};
+const clean = (s) => { const v = String(s == null ? '' : s); const r = v.replace(/^\s*(?:№\s*)?\d+(?:\.\d+)*[.)]?\s+/, '').trim(); return r || v; };
+const tidy = (s) => String(s == null ? '' : s).replace(/undefined/g, '—');
 const ru = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? m[3] + '.' + m[2] + '.' + m[1] : (iso || ''); };
-const STAGE_HUE = {
-  design: '#2f7dff', materials: '#a78bfa', procure_long: '#22d3ee', procure_short: '#38bdf8',
-  manufacturing: '#f7b32b', assembly: '#fb923c', testing: '#f472b6', transport: '#94a3b8',
-  installation: '#2fd07a', commissioning: '#4ade80', software: '#c084fc', acceptance: '#facc15'
-};
-const hue = (t) => STAGE_HUE[t.stage] || '#2f7dff';
-const fmt = (n) => Number(n || 0).toLocaleString('ru-RU');
-
-function download(name, text, type) {
-  const blob = new Blob([text], { type: type || 'text/plain;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url; a.download = name; a.click();
+const HUE = { design:'#2f7dff', materials:'#a78bfa', procure_long:'#22d3ee', procure_short:'#38bdf8', manufacturing:'#f7b32b',
+  assembly:'#fb923c', testing:'#f472b6', transport:'#94a3b8', installation:'#2fd07a', commissioning:'#4ade80', software:'#c084fc', acceptance:'#facc15' };
+const hue = (t) => HUE[t.stage] || '#2f7dff';
+const LINKS = [['FS', 'Окончание → начало'], ['SS', 'Начало → начало'], ['FF', 'Окончание → окончание'], ['SF', 'Начало → окончание']];
+const UNITS = ['Календарные дни', 'Рабочие дни', 'Недели'];
+const download = (name, text, type) => {
+  const url = URL.createObjectURL(new Blob([text], { type: type || 'text/plain;charset=utf-8' }));
+  const a = document.createElement('a'); a.href = url; a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1500);
-}
+};
 
 function Gantt({ plan, rows, view, innerRef }) {
   const ts = rows.filter((r) => r.node.level_start && r.node.level_end);
-  if (!plan || !ts.length) return <div className="empty"><b>Нет работ с датами</b>Заполните «Начало план» и длительность — график построится автоматически.</div>;
+  if (!plan || !ts.length) return <div className="empty"><b>Нет работ с датами</b>Укажите «Начало план» и длительность — график построится сам.</div>;
   const min = Math.min(...ts.map((r) => t0(r.node.level_start)));
   const max = Math.max(...ts.map((r) => t0(r.node.level_end)), t0(plan.deadline));
   const days = Math.max(1, Math.round((max - min) / D) + 1);
-  const dw = view.dayW, rh = view.rowH, L = view.labels ? 236 : 26;
-  const W = Math.max(680, L + days * dw + 24), H = ts.length * rh + 34;
+  const dw = view.dayW, rh = view.rowH, L = view.labels ? 230 : 26;
+  const W = Math.max(660, L + days * dw + 24), H = ts.length * rh + 34;
   const x = (s) => L + ((t0(s) - min) / D) * dw;
   const today = new Date().toISOString().slice(0, 10);
-  const ticks = [];
-  for (let i = 0; i < days; i += Math.max(1, Math.round(28 / dw) * 7)) ticks.push(i);
+  const step = Math.max(7, Math.round(30 / dw) * 7);
+  const ticks = []; for (let i = 0; i < days; i += step) ticks.push(i);
   return (
     <div className="gwrap">
       <svg ref={innerRef} width={W} height={H} style={{ display: 'block' }}>
-        <defs>
-          <linearGradient id="gbar" x1="0" x2="1">
-            <stop offset="0" stopColor="#2f7dff" /><stop offset="1" stopColor="#22d3ee" />
-          </linearGradient>
-        </defs>
         <rect x="0" y="0" width={W} height={H} fill="#0a0f16" />
         {view.grid && ticks.map((i) => (
           <g key={i}>
-            <line x1={L + i * dw} y1="18" x2={L + i * dw} y2={H} stroke="#1c2836" strokeWidth="1" />
-            <text x={L + i * dw + 3} y="12" fontSize="9.5" fill="#6f849e">
-              {new Date(min + i * D).toISOString().slice(8, 10)}.{new Date(min + i * D).toISOString().slice(5, 7)}
-            </text>
+            <line x1={L + i * dw} y1="18" x2={L + i * dw} y2={H} stroke="#1c2836" />
+            <text x={L + i * dw + 3} y="12" fontSize="9.5" fill="#6f849e">{new Date(min + i * D).toISOString().slice(8, 10)}.{new Date(min + i * D).toISOString().slice(5, 7)}</text>
           </g>
         ))}
-        {t0(today) >= min && t0(today) <= max && (
-          <line x1={x(today)} y1="16" x2={x(today)} y2={H} stroke="#22d3ee" strokeWidth="1.2" strokeDasharray="3 3" opacity=".8" />
-        )}
+        {t0(today) >= min && t0(today) <= max && <line x1={x(today)} y1="16" x2={x(today)} y2={H} stroke="#22d3ee" strokeWidth="1.2" strokeDasharray="3 3" opacity=".85" />}
         <line x1={x(plan.deadline)} y1="16" x2={x(plan.deadline)} y2={H} stroke="#ff4d5e" strokeWidth="1.4" strokeDasharray="6 4" />
         <text x={x(plan.deadline) - 4} y="12" fontSize="9.5" fill="#ff8a94" textAnchor="end">срок</text>
         {ts.map((r, i) => {
-          const t = r.node, y = 22 + i * rh;
-          const a = x(t.level_start), b = x(t.level_end) + dw;
-          const w = Math.max(4, b - a);
-          const bh = Math.max(8, rh - 12);
+          const t = r.node, y = 22 + i * rh, a = x(t.level_start), b = x(t.level_end) + dw;
+          const w = Math.max(4, b - a), bh = Math.max(8, rh - 12);
           return (
             <g key={t.id}>
-              {view.labels && <text x={8 + r.depth * 11} y={y + bh / 2 + 4} fontSize="11" fill={t.critical ? '#ffb3ba' : '#b6c6dc'}>{clean(t.name).slice(0, 30)}</text>}
+              {view.labels && <text x={8 + r.depth * 11} y={y + bh / 2 + 4} fontSize="11" fill={t.critical ? '#ffb3ba' : '#b6c6dc'}>{clean(t.name).slice(0, 28)}</text>}
               <rect x={a} y={y} width={w} height={bh} rx={Math.min(5, bh / 2)} fill={t.critical ? '#ff4d5e' : hue(t)} opacity={t.progress >= 100 ? .5 : .92}>
                 <title>{clean(t.name)} · {t.stage_ru || t.stage} · {t.level_start} → {t.level_end} · резерв {t.slack} дн.</title>
               </rect>
-              <rect x={a} y={y} width={w * Math.min(1, (t.progress || 0) / 100)} height={bh} rx={Math.min(5, bh / 2)} fill="#ffffff" opacity=".22" />
-              {t.critical && <rect x={a} y={y} width={w} height={bh} rx={Math.min(5, bh / 2)} fill="none" stroke="#ffd0d5" strokeWidth="1" />}
-              {view.labels && dw * (t.duration_days || 1) > 26 && (
-                <text x={b + 5} y={y + bh / 2 + 4} fontSize="9.5" fill="#7f93ad">{t.duration_days}д</text>
-              )}
+              <rect x={a} y={y} width={w * Math.min(1, (t.progress || 0) / 100)} height={bh} rx={Math.min(5, bh / 2)} fill="#fff" opacity=".22" />
+              {t.critical && <rect x={a} y={y} width={w} height={bh} rx={Math.min(5, bh / 2)} fill="none" stroke="#ffd0d5" />}
+              {view.labels && dw * (t.duration_days || 1) > 26 && <text x={b + 5} y={y + bh / 2 + 4} fontSize="9.5" fill="#7f93ad">{t.duration_days}д</text>}
             </g>
           );
         })}
@@ -105,34 +84,42 @@ export default function App() {
   const [bulk, setBulk] = useState(new Set());
   const [fields, setFields] = useState([]);
   const [nf, setNf] = useState({ key: '', label: '', type: 'text', options: '', width: 120 });
+  const [resps, setResps] = useState([]);
+  const [modal, setModal] = useState(null);
+  const [respForm, setRespForm] = useState({ id: null, name: '', position: '', email: '', phone: '' });
+  const [taskForm, setTaskForm] = useState(null);
+  const [linkForm, setLinkForm] = useState(null);
+  const [dragId, setDragId] = useState(null);
+  const [dragOver, setDragOver] = useState(null);
+  const [rootDrop, setRootDrop] = useState(false);
   const [sideOpen, setSideOpen] = useState(true);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
   const [toasts, setToasts] = useState([]);
   const [view, setView] = useState({ dayW: 13, rowH: 26, grid: true, labels: true, critOnly: false, showDone: true, accent: '#2f7dff' });
-  const searchRef = useRef(null);
-  const ganttRef = useRef(null);
-  const timers = useRef([]);
+  const searchRef = useRef(null), ganttRef = useRef(null), timers = useRef([]);
 
   const run = async (fn) => { setBusy(true); setErr(''); try { await fn(); } catch (e) { setErr(e.message); } finally { setBusy(false); } };
   const toast = (t) => {
     const id = Math.random().toString(36).slice(2);
     setToasts((x) => [...x, { id, ...t }]);
-    const h = setTimeout(() => setToasts((x) => x.filter((i) => i.id !== id)), t.action ? 7000 : 4200);
-    timers.current.push(h);
+    timers.current.push(setTimeout(() => setToasts((x) => x.filter((i) => i.id !== id)), t.action ? 7000 : 4200));
   };
-
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
   useEffect(() => { document.documentElement.style.setProperty('--accent', view.accent); }, [view.accent]);
   useEffect(() => {
     const h = (e) => {
-      if (e.key === 'Escape') { setSel(null); setEdit(null); }
-      if (e.key === '/' && document.activeElement.tagName !== 'INPUT') { e.preventDefault(); searchRef.current && searchRef.current.focus(); }
+      const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName);
+      if (e.key === 'Escape') { if (modal) setModal(null); else { setSel(null); setEdit(null); } }
+      if (e.key === '/' && !typing) { e.preventDefault(); searchRef.current && searchRef.current.focus(); }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') { e.preventDefault(); openTask(); }
     };
-    window.addEventListener('keydown', h);
-    return () => window.removeEventListener('keydown', h);
-  }, []);
+    window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h);
+  }, [modal, data]);
+
+  const reload = async (id) => { const p = id || pid; if (p) setData(await call('basa.project', { id: p })); };
+  const loadResps = async () => { try { setResps(await call('basa.resp.list')); } catch (e) { setResps([]); } };
 
   useEffect(() => { run(async () => {
     setMeta(await call('meta'));
@@ -140,32 +127,25 @@ export default function App() {
     if (!st.sync_user || !st.has_secret) { setMsg('Укажите логин и пароль внешнего приложения во вкладке «Настройки», затем «Обновить».'); return; }
     try { await call('basa.sync'); } catch (e) { setErr('Автосинхронизация: ' + e.message); }
     const l = await call('basa.refresh'); setProjects(l.projects);
-    if (l.projects.length) { const id = l.projects[0].id; setPid(id); setData(await call('basa.project', { id })); }
+    if (l.projects.length) { const id = l.projects[0].id; setPid(id); setData(await call('basa.project', { id })); await loadResps(); }
   }); }, []);
 
   useEffect(() => {
     if (!pid) return;
-    try {
-      const raw = localStorage.getItem('pm.view.' + pid);
-      if (raw) { const v = JSON.parse(raw); setFilter(v.filter || 'all'); setSort(v.sort || 'tree'); setTab(v.tab || 'plan'); setCollapsed(new Set(v.collapsed || [])); if (v.view) setView((x) => ({ ...x, ...v.view })); }
-    } catch (e) {}
+    try { const raw = localStorage.getItem('pm.view.' + pid); if (raw) { const v = JSON.parse(raw); setFilter(v.filter || 'all'); setSort(v.sort || 'tree'); setTab(v.tab || 'plan'); setCollapsed(new Set(v.collapsed || [])); if (v.view) setView((x) => ({ ...x, ...v.view })); } } catch (e) {}
   }, [pid]);
-  useEffect(() => {
-    if (!pid) return;
-    try { localStorage.setItem('pm.view.' + pid, JSON.stringify({ filter, sort, tab, collapsed: [...collapsed], view })); } catch (e) {}
-  }, [pid, filter, sort, tab, collapsed, view]);
+  useEffect(() => { if (pid) try { localStorage.setItem('pm.view.' + pid, JSON.stringify({ filter, sort, tab, collapsed: [...collapsed], view })); } catch (e) {} }, [pid, filter, sort, tab, collapsed, view]);
 
   const persist = async () => {
-    const payload = { basa_dir: cfg.basa_dir, sync_mode: cfg.sync_mode, sync_user: cfg.sync_user, sync_root: cfg.sync_root, sync_interval: cfg.sync_interval, device_name: cfg.device_name };
-    if (secret) payload.secret = secret;
-    await call('settings.set', payload);
-    setCfg(await call('settings.get'));
+    const p = { basa_dir: cfg.basa_dir, sync_mode: cfg.sync_mode, sync_user: cfg.sync_user, sync_root: cfg.sync_root, sync_interval: cfg.sync_interval, device_name: cfg.device_name };
+    if (secret) p.secret = secret;
+    await call('settings.set', p); setCfg(await call('settings.get'));
   };
   const refresh = () => run(async () => {
     await persist();
     const r = await call('basa.refresh'); setProjects(r.projects);
     const id = pid || (r.projects[0] && r.projects[0].id);
-    if (id) { setPid(id); setData(await call('basa.project', { id })); }
+    if (id) { setPid(id); await reload(id); await loadResps(); }
     toast({ text: 'База загружена: проектов ' + r.projects.length, tone: 'ok' });
   });
   const doSync = () => run(async () => {
@@ -173,17 +153,18 @@ export default function App() {
     setMsg('Принято из облака: ' + r.ops + ' · конфликтов: ' + r.conflicts + (r.pushed ? ' · ваши правки выгружены' : ' · выгружать нечего'));
     const l = await call('basa.refresh'); setProjects(l.projects);
     const id = pid || (l.projects[0] && l.projects[0].id);
-    if (id) { setPid(id); setData(await call('basa.project', { id })); }
+    if (id) { setPid(id); await reload(id); await loadResps(); }
     toast({ text: r.pushed ? 'Синхронизировано, изменения в облаке' : 'Синхронизировано, облако актуально', tone: 'ok' });
   });
-  const open = (id) => run(async () => { setPid(id); setSel(null); setEdit(null); setBulk(new Set()); setData(await call('basa.project', { id })); });
+  const open = (id) => run(async () => { setPid(id); setSel(null); setEdit(null); setBulk(new Set()); await reload(id); await loadResps(); });
 
   const plan = data && data.plan, ds = data && data.dataset;
+  const links = (ds && ds.deps) || [];
 
   const rows = useMemo(() => {
     if (!ds) return [];
     const byId = new Map((plan ? plan.tasks : []).map((t) => [t.id, t]));
-    let merged = ds.tasks.map((t) => Object.assign({}, t, byId.get(t.id) || {}));
+    const merged = ds.tasks.map((t) => Object.assign({}, t, byId.get(t.id) || {}));
     const pass = (t) => {
       if (!view.showDone && (t.progress || 0) >= 100) return false;
       if (view.critOnly && !t.critical) return false;
@@ -191,6 +172,7 @@ export default function App() {
       if (filter === 'work' && !((t.progress || 0) > 0 && (t.progress || 0) < 100)) return false;
       if (filter === 'done' && (t.progress || 0) < 100) return false;
       if (filter === 'zero' && (t.progress || 0) > 0) return false;
+      if (query) { const q = query.toLowerCase(); if (![t.name, t.responsible, t.work_type, t.subproject].some((v) => String(v || '').toLowerCase().includes(q))) return false; }
       return true;
     };
     if (sort !== 'tree') {
@@ -204,49 +186,92 @@ export default function App() {
       arr.sort(cmp);
       return arr.map((n) => ({ node: n, depth: 0, kids: false, open: false }));
     }
-    const keep = new Set();
-    const mark = (n) => { keep.add(n.id); };
-    merged.filter(pass).forEach(mark);
-    const roots = tree.build(merged);
-    const prune = (nodes) => nodes.filter((n) => keep.has(n.id) || n.children.some((c) => keep.has(c.id)) || (n.agg && n.agg.kids));
-    const flat = tree.flatten(roots, collapsed, query);
-    return flat.filter((r) => (r.kids ? true : pass(r.node)) && (!query || true));
+    const flat = tree.flatten(tree.build(merged), collapsed, '');
+    return flat.filter((r) => r.kids || pass(r.node));
   }, [ds, plan, collapsed, query, filter, sort, view.showDone, view.critOnly]);
 
-  const selNode = useMemo(() => {
-    if (!ds || !sel) return null;
+  const merged = useMemo(() => {
+    if (!ds) return [];
     const byId = new Map((plan ? plan.tasks : []).map((t) => [t.id, t]));
-    const t = ds.tasks.find((x) => x.id === sel);
-    return t ? Object.assign({}, t, byId.get(t.id) || {}) : null;
-  }, [ds, plan, sel]);
-
+    return ds.tasks.map((t) => Object.assign({}, t, byId.get(t.id) || {}));
+  }, [ds, plan]);
+  const selNode = useMemo(() => merged.find((t) => t.id === sel) || null, [merged, sel]);
+  const byNumber = (n) => merged.find((t) => String(t.number) === String(n));
+  const descendants = (id) => {
+    const out = new Set(); const walk = (x) => merged.filter((t) => t.parent_id === x).forEach((c) => { if (!out.has(c.id)) { out.add(c.id); walk(c.id); } });
+    walk(id); return out;
+  };
   const toggle = (id) => { const c = new Set(collapsed); c.has(id) ? c.delete(id) : c.add(id); setCollapsed(c); };
-  const startEdit = () => setEdit({
-    number: selNode.number,
-    patch: {
-      name: clean(selNode.raw_name || selNode.name), responsible: selNode.responsible || '', status: selNode.status || '',
-      progress: selNode.progress || 0, start_plan: ru(selNode.start_plan), duration_qty: selNode.duration_days || 1, duration_unit: 'Рабочие дни'
-    }
+
+  const openTask = (parent) => {
+    const p = parent ? byNumber(parent.number) : null;
+    setTaskForm({ name: '', work_type: (p && p.work_type) || '', subproject: (p && p.subproject) || '', responsible: (p && p.responsible) || '',
+      parent: p ? String(p.number) : '', start_plan: ru((p && p.end_plan) || '') || new Date().toISOString().slice(0, 10).split('-').reverse().join('.'),
+      duration_qty: 5, duration_unit: 'Рабочие дни', status: 'Не начато', progress: 0, depends_on: p ? String(p.number) : '', link_type: 'FS', lag: 0 });
+    setModal('task');
+  };
+  const createTask = () => run(async () => {
+    const f = taskForm;
+    if (!String(f.name || '').trim()) throw new Error('Укажите наименование задачи');
+    const parent = f.parent ? byNumber(f.parent) : null;
+    const r = await call('basa.create', { project: pid, data: {
+      name: f.name.trim(), work_type: f.work_type, subproject: f.subproject, responsible: f.responsible,
+      parent_id: parent ? Number(String(parent.id).replace(/^pf/, '')) : 0,
+      start_plan: f.start_plan, duration_qty: Number(f.duration_qty) || 1, duration_unit: f.duration_unit,
+      status: f.status, progress: Number(f.progress) || 0,
+      depends_on: f.depends_on ? Number(f.depends_on) : 0, link_type: f.link_type, lag: Number(f.lag) || 0 } });
+    setModal(null); setTaskForm(null);
+    await reload(); await loadResps();
+    const created = (await call('basa.project', { id: pid }));
+    setData(created);
+    const t = created.dataset.tasks.find((x) => String(x.number) === String(r.number));
+    if (t) setSel(t.id);
+    toast({ text: 'Задача №' + r.number + ' создана. Не забудьте синхронизировать.', tone: 'ok' });
   });
+  const startEdit = () => setEdit({ number: selNode.number, patch: {
+    name: clean(selNode.raw_name || selNode.name), responsible: selNode.responsible || '', status: selNode.status || '',
+    progress: selNode.progress || 0, start_plan: ru(selNode.start_plan), duration_qty: selNode.duration_days || 1, duration_unit: 'Рабочие дни' } });
   const saveWork = () => run(async () => {
     const num = edit.number, patch = edit.patch;
-    setData((d) => ({ ...d, dataset: { ...d.dataset, tasks: d.dataset.tasks.map((t) => String(t.number) === String(num) ? { ...t, ...patch, name: patch.name } : t) } }));
+    setData((d) => ({ ...d, dataset: { ...d.dataset, tasks: d.dataset.tasks.map((t) => String(t.number) === String(num) ? { ...t, ...patch } : t) } }));
     setEdit(null);
     await call('basa.update', { project: pid, number: num, patch });
-    setData(await call('basa.project', { id: pid }));
-    toast({ text: 'Работа сохранена. Нажмите «Синхронизировать».', tone: 'ok' });
+    await reload(); await loadResps();
+    toast({ text: 'Задача сохранена. Нажмите «Синхронизировать».', tone: 'ok' });
   });
   const delWork = () => {
     const node = selNode, snapshot = data;
     setData((d) => ({ ...d, dataset: { ...d.dataset, tasks: d.dataset.tasks.filter((t) => t.id !== node.id) } }));
     setSel(null); setEdit(null);
-    const h = setTimeout(async () => {
-      try { await call('basa.delete', { project: pid, number: node.number }); setData(await call('basa.project', { id: pid })); }
-      catch (e) { setData(snapshot); setErr(e.message); }
-    }, 6500);
+    const h = setTimeout(async () => { try { await call('basa.delete', { project: pid, number: node.number }); await reload(); } catch (e) { setData(snapshot); setErr(e.message); } }, 6500);
     timers.current.push(h);
     toast({ text: 'Удалено: ' + clean(node.name), tone: 'warn', action: { label: 'Отменить', fn: () => { clearTimeout(h); setData(snapshot); toast({ text: 'Удаление отменено', tone: 'ok' }); } } });
   };
+  const reparent = (srcId, targetId) => run(async () => {
+    const src = merged.find((t) => t.id === srcId); if (!src) return;
+    const target = targetId ? merged.find((t) => t.id === targetId) : null;
+    if (target && (target.id === src.id || descendants(src.id).has(target.id))) throw new Error('Нельзя вложить задачу в её же потомка');
+    const prev = src.parent_id ? merged.find((t) => t.id === src.parent_id) : null;
+    const prevNum = prev ? prev.number : '';
+    setData((d) => ({ ...d, dataset: { ...d.dataset, tasks: d.dataset.tasks.map((t) => t.id === src.id ? { ...t, parent_id: target ? target.id : null } : t) } }));
+    await call('basa.parent', { project: pid, number: src.number, parent: target ? target.number : '' });
+    await reload();
+    toast({ text: target ? '«' + clean(src.name) + '» → в «' + clean(target.name) + '»' : '«' + clean(src.name) + '» → в корень', tone: 'ok',
+      action: { label: 'Отменить', fn: () => run(async () => { await call('basa.parent', { project: pid, number: src.number, parent: prevNum }); await reload(); }) } });
+  });
+  const openLink = (workNumber) => { setLinkForm({ number: String(workNumber || (selNode ? selNode.number : '')), depends: '', type: 'FS', lag: 0 }); setModal('link'); };
+  const addLink = () => run(async () => {
+    const f = linkForm;
+    if (!f.number || !f.depends) throw new Error('Выберите обе задачи');
+    if (String(f.number) === String(f.depends)) throw new Error('Задача не может зависеть от самой себя');
+    await call('basa.link.add', { project: pid, number: Number(f.number), depends: Number(f.depends), type: f.type, lag: Number(f.lag) || 0 });
+    setModal(null); setLinkForm(null); await reload();
+    toast({ text: 'Зависимость добавлена: ' + f.type, tone: 'ok' });
+  });
+  const delLink = (l) => run(async () => {
+    await call('basa.link.del', { id: l.id }); await reload();
+    toast({ text: 'Зависимость удалена', tone: 'warn', action: { label: 'Вернуть', fn: () => run(async () => { await call('basa.link.add', { project: pid, number: l.work_number, depends: l.dep_number, type: l.link_type, lag: l.lag_days }); await reload(); }) } });
+  });
   const bulkDone = () => run(async () => {
     const ids = [...bulk]; if (!ids.length) return;
     const snapshot = data;
@@ -254,49 +279,61 @@ export default function App() {
     setBulk(new Set());
     try {
       for (const id of ids) { const t = ds.tasks.find((x) => x.id === id); if (t) await call('basa.update', { project: pid, number: t.number, patch: { progress: 100, status: 'Выполнено' } }); }
-      setData(await call('basa.project', { id: pid }));
-      toast({ text: 'Отмечено выполненных: ' + ids.length, tone: 'ok' });
+      await reload(); toast({ text: 'Отмечено выполненных: ' + ids.length, tone: 'ok' });
     } catch (e) { setData(snapshot); setErr(e.message); }
   });
-  const loadFields = () => run(async () => setFields(await call('basa.fields')));
-  const addField = () => run(async () => {
-    await call('basa.field.add', nf);
-    setNf({ key: '', label: '', type: 'text', options: '', width: 120 });
-    await loadFields();
-    if (pid) setData(await call('basa.project', { id: pid }));
-    toast({ text: 'Поле создано. Синхронизируйте и перезапустите «База».', tone: 'ok' });
+  const saveResp = () => run(async () => {
+    const f = respForm;
+    if (!String(f.name || '').trim()) throw new Error('Укажите ФИО');
+    if (f.id) await call('basa.resp.update', { id: f.id, patch: { name: f.name.trim(), position: f.position, email: f.email, phone: f.phone } });
+    else await call('basa.resp.add', { name: f.name.trim(), position: f.position, email: f.email, phone: f.phone });
+    setRespForm({ id: null, name: '', position: '', email: '', phone: '' });
+    await loadResps();
+    toast({ text: f.id ? 'Ответственный обновлён' : 'Ответственный добавлен', tone: 'ok' });
   });
+  const delResp = (r) => run(async () => {
+    await call('basa.resp.del', { id: r.id }); await loadResps();
+    toast({ text: 'Удалён: ' + r.name, tone: 'warn', action: { label: 'Вернуть', fn: () => run(async () => { await call('basa.resp.add', { name: r.name, position: r.position, email: r.email, phone: r.phone }); await loadResps(); }) } });
+  });
+  const loadFields = () => run(async () => setFields(await call('basa.fields')));
+  const addField = () => run(async () => { await call('basa.field.add', nf); setNf({ key: '', label: '', type: 'text', options: '', width: 120 }); await loadFields(); await reload(); toast({ text: 'Поле создано', tone: 'ok' }); });
   const hideField = (id) => run(async () => { await call('basa.field.hide', { id }); await loadFields(); toast({ text: 'Поле скрыто', tone: 'warn' }); });
   const checkUpdate = () => run(async () => setUpd(await call('update.check')));
   const installUpdate = () => run(async () => { const r = await call('update.install', upd); toast({ text: r.message, tone: 'ok' }); });
-
   const exportCsv = () => {
     if (!ds) return;
-    const head = '№;Работа;Вид;Подпроект;Ответственный;Начало;Окончание;Дни;Готовность;Статус;Резерв';
-    const body = rows.filter((r) => !r.kids).map(({ node: t }) => [t.number, clean(t.name), t.work_type || '', t.subproject || '', t.responsible || '', t.start_plan || '', t.end_plan || '', t.duration_days || '', t.progress || 0, t.status || '', t.slack == null ? '' : t.slack].join(';'));
+    const head = '№;Задача;Вид;Подпроект;Ответственный;Начало;Окончание;Дни;Готовность;Статус;Резерв;Входит в';
+    const body = rows.filter((r) => !r.kids).map(({ node: t }) => {
+      const p = t.parent_id ? merged.find((x) => x.id === t.parent_id) : null;
+      return [t.number, clean(t.name), t.work_type || '', t.subproject || '', t.responsible || '', ru(t.start_plan), ru(t.end_plan), t.duration_days || '', t.progress || 0, t.status || '', t.slack == null ? '' : t.slack, p ? clean(p.name) : ''].join(';');
+    });
     download('works.csv', '\ufeff' + [head, ...body].join('\n'), 'text/csv;charset=utf-8');
     toast({ text: 'Выгружено строк: ' + body.length, tone: 'ok' });
   };
-  const exportSvg = () => {
-    if (!ganttRef.current) return;
-    download('gantt.svg', new XMLSerializer().serializeToString(ganttRef.current), 'image/svg+xml');
-    toast({ text: 'Диаграмма сохранена в SVG', tone: 'ok' });
-  };
+  const exportSvg = () => { if (!ganttRef.current) return; download('gantt.svg', new XMLSerializer().serializeToString(ganttRef.current), 'image/svg+xml'); toast({ text: 'Диаграмма сохранена', tone: 'ok' }); };
   const resetView = () => { setView({ dayW: 13, rowH: 26, grid: true, labels: true, critOnly: false, showDone: true, accent: '#2f7dff' }); setFilter('all'); setSort('tree'); setQuery(''); setCollapsed(new Set()); toast({ text: 'Вид сброшен' }); };
 
   const stats = useMemo(() => {
     const t = (plan && plan.tasks) || [];
     const done = t.filter((x) => (x.progress || 0) >= 100).length;
-    const work = t.filter((x) => (x.progress || 0) > 0 && (x.progress || 0) < 100).length;
     const avg = t.length ? Math.round(t.reduce((a, b) => a + (b.progress || 0), 0) / t.length) : 0;
-    return { total: t.length, done, work, avg, crit: (plan && plan.critical_path || []).length, conflicts: (plan && plan.conflicts || []).length };
+    return { total: t.length, done, avg, crit: ((plan && plan.critical_path) || []).length, conflicts: ((plan && plan.conflicts) || []).length };
   }, [plan]);
+  const uniq = (k) => Array.from(new Set(merged.map((t) => t[k]).filter(Boolean))).sort((a, b) => String(a).localeCompare(String(b), 'ru'));
+  const respNames = Array.from(new Set([...resps.map((r) => r.name), ...merged.map((t) => t.responsible).filter(Boolean)])).sort((a, b) => String(a).localeCompare(String(b), 'ru'));
 
   const Sw = ({ on, set, children }) => (
-    <span className={'sw' + (on ? ' on' : '')} onClick={() => set(!on)} role="switch" aria-checked={on} tabIndex={0}
-      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); set(!on); } }}>
-      <i />{children}
-    </span>
+    <span className={'sw' + (on ? ' on' : '')} role="switch" aria-checked={on} tabIndex={0} onClick={() => set(!on)}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); set(!on); } }}><i />{children}</span>
+  );
+  const RespCombo = ({ value, onChange }) => (
+    <div className="combo">
+      <select className="inp" value={value || ''} onChange={(e) => onChange(e.target.value)}>
+        <option value="">— не назначен —</option>
+        {respNames.map((n) => <option key={n} value={n}>{n}</option>)}
+      </select>
+      <button className="btn icon cyan" title="Справочник ответственных" onClick={() => { setRespForm({ id: null, name: '', position: '', email: '', phone: '' }); setModal('resp'); }}>＋</button>
+    </div>
   );
 
   return (
@@ -308,7 +345,8 @@ export default function App() {
             {!projects.length && <option value="">— проекты не загружены —</option>}
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
-          <button className="btn sm" onClick={() => setSideOpen(!sideOpen)} title="Показать/скрыть дерево">{sideOpen ? '◀ Дерево' : '▶ Дерево'}</button>
+          <button className="btn sm" onClick={() => setSideOpen(!sideOpen)}>{sideOpen ? '◀ Дерево' : '▶ Дерево'}</button>
+          <button className="btn sm green" onClick={() => openTask()} disabled={!ds} title="Новая задача (Ctrl+N)">＋ Задача</button>
         </div>
         <div className="acts">
           <button className="btn" onClick={refresh} disabled={busy}>Обновить</button>
@@ -319,15 +357,13 @@ export default function App() {
 
       <div className="strip">
         <div className="tabs">
-          {[['plan', 'План'], ['works', 'Работы'], ['people', 'Люди'], ['fields', 'Поля'], ['settings', 'Настройки']].map(([k, t]) => (
-            <button key={k} className={'tab' + (tab === k ? ' on' : '')} onClick={() => { setTab(k); if (k === 'fields' && !fields.length) loadFields(); }}>{t}</button>
+          {[['plan', 'План'], ['works', 'Задачи'], ['links', 'Связи'], ['people', 'Люди'], ['fields', 'Поля'], ['settings', 'Настройки']].map(([k, t]) => (
+            <button key={k} className={'tab' + (tab === k ? ' on' : '')} onClick={() => { setTab(k); if (k === 'fields' && !fields.length) loadFields(); if (k === 'people') loadResps(); }}>{t}</button>
           ))}
         </div>
-        <div className="search">
-          <span style={{ color: '#7f93ad', fontSize: 12 }}>⌕</span>
-          <input ref={searchRef} placeholder="Поиск работы  ( / )" value={query} onChange={(e) => setQuery(e.target.value)} />
-        </div>
-        <select className="mini" value={sort} onChange={(e) => setSort(e.target.value)} title="Сортировка">
+        <div className="search"><span style={{ color: '#7f93ad', fontSize: 12 }}>⌕</span>
+          <input ref={searchRef} placeholder="Поиск задачи  ( / )" value={query} onChange={(e) => setQuery(e.target.value)} /></div>
+        <select className="mini" value={sort} onChange={(e) => setSort(e.target.value)}>
           <option value="tree">Дерево</option><option value="start">По дате</option><option value="slack">По резерву</option><option value="progress">По готовности</option><option value="name">По алфавиту</option>
         </select>
         <div className="tool"><label>Масштаб</label><input type="range" min="6" max="34" value={view.dayW} onChange={(e) => setView({ ...view, dayW: +e.target.value })} /><span className="val">{view.dayW}</span></div>
@@ -345,7 +381,7 @@ export default function App() {
       <div className="body">
         <aside className={'side' + (sideOpen ? '' : ' hide')}>
           <div className="side-h">
-            <div className="side-t"><b>Дерево работ</b><span className="muted">{rows.filter((r) => !r.kids).length}</span></div>
+            <div className="side-t"><b>Дерево задач</b><button className="btn sm green" onClick={() => openTask()} disabled={!ds}>＋ Задача</button></div>
             <div className="chips">
               {[['all', 'Все'], ['crit', 'Критические'], ['work', 'В работе'], ['done', 'Готово'], ['zero', 'Не начаты']].map(([k, t]) => (
                 <button key={k} className={'chip' + (filter === k ? ' on' : '')} onClick={() => setFilter(k)}>{t}</button>
@@ -355,37 +391,50 @@ export default function App() {
               <button className="btn sm" onClick={() => setCollapsed(new Set())}>Развернуть</button>
               <button className="btn sm" onClick={() => setCollapsed(new Set((ds ? ds.tasks : []).map((t) => t.id)))}>Свернуть</button>
             </div>
+            <div className="muted">Перетащите задачу на другую — она станет подзадачей.</div>
           </div>
           <div className="tree">
             {!ds && <div className="muted" style={{ padding: 12 }}>Загрузите базу и выберите проект.</div>}
             {rows.map(({ node, depth, kids, open }, i) => {
               const pct = node.agg && node.agg.kids ? node.agg.progress : (node.progress || 0);
               const color = node.critical ? '#ff4d5e' : pct >= 100 ? '#2fd07a' : hue(node);
+              const depCount = links.filter((l) => l.succ_id === node.id).length;
               return (
-                <div key={node.id} className={'row' + (sel === node.id ? ' on' : '') + (kids ? ' grp' : '')}
-                  style={{ paddingLeft: 8 + depth * 13, animationDelay: Math.min(i * 12, 260) + 'ms' }}
-                  onClick={() => { setSel(node.id); setEdit(null); }}>
+                <div key={node.id} draggable
+                  className={'row' + (sel === node.id ? ' on' : '') + (kids ? ' grp' : '') + (dragOver === node.id ? ' drop' : '') + (dragId === node.id ? ' drag' : '')}
+                  style={{ paddingLeft: 8 + depth * 13, animationDelay: Math.min(i * 10, 240) + 'ms' }}
+                  onClick={() => { setSel(node.id); setEdit(null); }}
+                  onDragStart={(e) => { setDragId(node.id); e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', node.id); } catch (x) {} }}
+                  onDragEnd={() => { setDragId(null); setDragOver(null); }}
+                  onDragOver={(e) => { if (dragId && dragId !== node.id) { e.preventDefault(); setDragOver(node.id); } }}
+                  onDragLeave={() => setDragOver((x) => (x === node.id ? null : x))}
+                  onDrop={(e) => { e.preventDefault(); const src = dragId; setDragId(null); setDragOver(null); if (src && src !== node.id) reparent(src, node.id); }}>
                   {kids ? <button className="tog" onClick={(e) => { e.stopPropagation(); toggle(node.id); }}>{open ? '−' : '+'}</button> : <span className="tog leaf">·</span>}
                   <span className="dot" style={{ background: color, color }} />
                   <span className="nm" title={clean(node.name)}>{clean(node.name)}</span>
+                  {depCount > 0 && <span className="lnk" title={'Зависимостей: ' + depCount}>⇄{depCount}</span>}
                   <span className="pct">{pct}%</span>
                   <span className="bar"><i style={{ width: pct + '%' }} /></span>
                 </div>
               );
             })}
           </div>
-          <div className="side-f"><span>Работ: {ds ? ds.tasks.length : 0}</span><span>Связей: {ds ? ds.deps.length : 0}</span></div>
+          <div className={'side-f' + (rootDrop ? ' drop' : '')}
+            onDragOver={(e) => { if (dragId) { e.preventDefault(); setRootDrop(true); } }}
+            onDragLeave={() => setRootDrop(false)}
+            onDrop={(e) => { e.preventDefault(); const src = dragId; setDragId(null); setRootDrop(false); if (src) reparent(src, null); }}>
+            <span>Задач: {ds ? ds.tasks.length : 0} · связей: {links.length}</span>
+            <span className="muted">сюда — в корень</span>
+          </div>
         </aside>
 
         <main className="main">
           {err && <div className="ribbon err">Ошибка: {err}<button className="x" onClick={() => setErr('')}>×</button></div>}
           {msg && <div className="ribbon ok">{msg}<button className="x" onClick={() => setMsg('')}>×</button></div>}
           {upd && (
-            <div className="ribbon warn">
-              Обновление: установлено {upd.current}, в релизе {upd.version} — {upd.has_update ? 'доступна новая версия' : 'версия актуальна'}
+            <div className="ribbon warn">Обновление: установлено {upd.current}, в релизе {upd.version} — {upd.has_update ? 'доступна новая версия' : 'версия актуальна'}
               {upd.has_update && <button className="btn sm cyan" style={{ marginLeft: 10 }} onClick={installUpdate}>Скачать</button>}
-              <button className="x" onClick={() => setUpd(null)}>×</button>
-            </div>
+              <button className="x" onClick={() => setUpd(null)}>×</button></div>
           )}
 
           {tab === 'plan' && (plan ? (
@@ -397,32 +446,27 @@ export default function App() {
                   <s style={{ color: plan.deficit_days > 0 ? '#ffb3ba' : '#a9f0cb' }}>{plan.deficit_days > 0 ? 'опоздание ' + plan.deficit_days + ' дн.' : 'в срок'}</s></div>
                 <div className="kpi" style={{ '--k': '#22d3ee' }}><u>Готовность</u><b>{stats.avg}%</b><s>{stats.done} из {stats.total} завершено</s>
                   <div className="prog" style={{ marginTop: 8 }}><i style={{ width: stats.avg + '%' }} /></div></div>
-                <div className="kpi" style={{ '--k': '#f7b32b' }}><u>Критический путь</u><b>{stats.crit}</b><s>работ без резерва</s></div>
+                <div className="kpi" style={{ '--k': '#f7b32b' }}><u>Критический путь</u><b>{stats.crit}</b><s>задач без резерва</s></div>
                 <div className="kpi" style={{ '--k': '#a78bfa' }}><u>Пересечения людей</u><b>{stats.conflicts}</b><s>дней с перегрузкой</s></div>
               </div>
               <div className="card">
-                <h3>Диаграмма Ганта</h3>
+                <h3>Диаграмма Ганта<span className="sp"><button className="btn sm" onClick={() => openTask()}>＋ Задача</button><button className="btn sm" onClick={() => openLink()}>＋ Зависимость</button></span></h3>
                 <div className="legend">
-                  {Object.entries(meta.stages || {}).slice(0, 12).map(([k, v]) => (
-                    <span key={k}><i style={{ background: STAGE_HUE[k] || '#2f7dff' }} />{v}</span>
-                  ))}
-                  <span><i style={{ background: '#ff4d5e' }} />критический путь</span>
-                  <span><i style={{ background: '#22d3ee' }} />сегодня</span>
+                  {Object.entries(meta.stages || {}).map(([k, v]) => <span key={k}><i style={{ background: HUE[k] || '#2f7dff' }} />{v}</span>)}
+                  <span><i style={{ background: '#ff4d5e' }} />критический путь</span><span><i style={{ background: '#22d3ee' }} />сегодня</span>
                 </div>
                 <Gantt plan={plan} rows={rows} view={view} innerRef={ganttRef} />
               </div>
               <div className="grid2">
                 <div className="card"><h3>Сценарии «успеть в срок»</h3>
                   <table><thead><tr><th>Сценарий</th><th>Финиш</th><th>Выигрыш</th><th>Итог</th></tr></thead><tbody>
-                    {(plan.scenarios || []).map((x) => (
-                      <tr key={x.key}><td>{x.title}</td><td>{x.finish_date}</td><td>−{x.gain_days} дн.</td>
-                        <td><span className={'tag ' + (x.meets_deadline ? 'done' : 'crit')}>{x.meets_deadline ? 'в срок' : 'не успеть'}</span></td></tr>
-                    ))}
+                    {(plan.scenarios || []).map((x) => <tr key={x.key}><td>{tidy(x.title)}</td><td>{x.finish_date}</td><td>−{x.gain_days} дн.</td>
+                      <td><span className={'tag ' + (x.meets_deadline ? 'done' : 'crit')}>{x.meets_deadline ? 'в срок' : 'не успеть'}</span></td></tr>)}
                   </tbody></table>
                 </div>
                 <div className="card"><h3>Рекомендации</h3>
-                  <ul className="list">{(plan.suggestions || []).map((x, i) => <li key={i}>{x}</li>)}</ul>
-                  <p className="muted">Источник данных: {ds ? ds.source : '—'}</p>
+                  <ul className="list">{(plan.suggestions || []).map((x, i) => <li key={i}>{tidy(x)}</li>)}</ul>
+                  <p className="muted">Источник: {ds ? ds.source : '—'}</p>
                 </div>
               </div>
             </>
@@ -430,48 +474,73 @@ export default function App() {
 
           {tab === 'works' && ds && (
             <>
-              {bulk.size > 0 && (
-                <div className="bulk">Выбрано: {bulk.size}
-                  <button className="btn sm cyan" onClick={bulkDone}>Отметить выполненными</button>
-                  <button className="btn sm" onClick={() => setBulk(new Set())}>Снять выделение</button>
-                </div>
-              )}
-              <div className="card"><h3>Работы проекта</h3>
+              {bulk.size > 0 && <div className="bulk">Выбрано: {bulk.size}
+                <button className="btn sm cyan" onClick={bulkDone}>Отметить выполненными</button>
+                <button className="btn sm" onClick={() => setBulk(new Set())}>Снять выделение</button></div>}
+              <div className="card"><h3>Задачи проекта<span className="sp"><button className="btn sm green" onClick={() => openTask()}>＋ Задача</button></span></h3>
                 <div style={{ maxHeight: '58vh', overflow: 'auto' }}>
                   <table><thead><tr>
                     <th style={{ width: 30 }}><input type="checkbox" checked={bulk.size > 0 && bulk.size === rows.filter((r) => !r.kids).length}
                       onChange={(e) => setBulk(e.target.checked ? new Set(rows.filter((r) => !r.kids).map((r) => r.node.id)) : new Set())} /></th>
-                    <th>Работа</th><th>Вид</th><th>Начало</th><th>Окончание</th><th>Дни</th><th>Готовность</th><th>Ответственный</th><th>Резерв</th>
+                    <th>Задача</th><th>Входит в</th><th>Вид</th><th>Начало</th><th>Окончание</th><th>Дни</th><th>Готовность</th><th>Ответственный</th><th>Резерв</th>
                   </tr></thead><tbody>
-                    {rows.filter((r) => !r.kids).map(({ node: t }) => (
-                      <tr key={t.id} className={sel === t.id ? 'on' : ''} onClick={() => { setSel(t.id); setEdit(null); }} style={{ cursor: 'pointer' }}>
-                        <td onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={bulk.has(t.id)}
-                          onChange={(e) => { const c = new Set(bulk); e.target.checked ? c.add(t.id) : c.delete(t.id); setBulk(c); }} /></td>
-                        <td style={{ color: '#e9f0fa' }}>{clean(t.name)}</td>
-                        <td>{t.work_type || '—'}</td><td>{ru(t.start_plan) || '—'}</td><td>{ru(t.end_plan) || '—'}</td>
-                        <td>{t.duration_days || '—'}</td>
-                        <td><div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><div className="prog"><i style={{ width: (t.progress || 0) + '%' }} /></div><span className="muted">{t.progress || 0}%</span></div></td>
-                        <td>{t.responsible || '—'}</td>
-                        <td><span className={'tag ' + (t.critical ? 'crit' : '')}>{t.slack == null ? '—' : t.slack + ' дн.'}</span></td>
-                      </tr>
-                    ))}
+                    {rows.filter((r) => !r.kids).map(({ node: t }) => {
+                      const p = t.parent_id ? merged.find((x) => x.id === t.parent_id) : null;
+                      return (
+                        <tr key={t.id} className={sel === t.id ? 'on' : ''} onClick={() => { setSel(t.id); setEdit(null); }} style={{ cursor: 'pointer' }}>
+                          <td onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={bulk.has(t.id)}
+                            onChange={(e) => { const c = new Set(bulk); e.target.checked ? c.add(t.id) : c.delete(t.id); setBulk(c); }} /></td>
+                          <td style={{ color: '#e9f0fa' }}>{clean(t.name)}</td>
+                          <td className="muted">{p ? clean(p.name) : '—'}</td>
+                          <td>{t.work_type || '—'}</td><td>{ru(t.start_plan) || '—'}</td><td>{ru(t.end_plan) || '—'}</td><td>{t.duration_days || '—'}</td>
+                          <td><div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><div className="prog"><i style={{ width: (t.progress || 0) + '%' }} /></div><span className="muted">{t.progress || 0}%</span></div></td>
+                          <td>{t.responsible || '—'}</td>
+                          <td><span className={'tag ' + (t.critical ? 'crit' : '')}>{t.slack == null ? '—' : t.slack + ' дн.'}</span></td>
+                        </tr>
+                      );
+                    })}
                   </tbody></table>
                 </div>
               </div>
             </>
           )}
 
+          {tab === 'links' && ds && (
+            <>
+              <div className="hint"><b>Как читать связи.</b> FS — преемник начинается после окончания предшественника (например, «Производство» после «Проектирования»). SS — старт к старту, FF — финиш к финишу, SF — старт после финиша. Лаг — пауза в днях между ними. Перетащите задачу в дереве, чтобы сделать её подзадачей — это иерархия, а не зависимость.</div>
+              <div className="card"><h3>Зависимости проекта<span className="sp"><button className="btn sm cyan" onClick={() => openLink()}>＋ Зависимость</button></span></h3>
+                {links.length ? (
+                  <table><thead><tr><th>Задача (преемник)</th><th>Тип</th><th>Зависит от</th><th>Лаг</th><th></th></tr></thead><tbody>
+                    {links.map((l) => (
+                      <tr key={l.id}>
+                        <td style={{ color: '#e9f0fa' }}>{clean(l.work_name)}</td>
+                        <td><span className={'tag ' + String(l.type || 'FS').toLowerCase()}>{l.type} · {(LINKS.find((x) => x[0] === l.type) || [, ''])[1]}</span></td>
+                        <td>{clean(l.dep_name)}</td><td>{l.lag || 0} дн.</td>
+                        <td><button className="btn sm danger" onClick={() => delLink(l)}>Удалить</button></td>
+                      </tr>
+                    ))}
+                  </tbody></table>
+                ) : <div className="empty"><b>Зависимостей пока нет</b>Свяжите «Производство» с «Проектированием» — план начнёт считаться по цепочке.</div>}
+              </div>
+            </>
+          )}
+
           {tab === 'people' && ds && (
             <div className="grid2">
-              <div className="card"><h3>Ответственные</h3>
-                <table><thead><tr><th>Имя</th><th>Специализация</th><th>Должность</th></tr></thead><tbody>
-                  {ds.resources.map((r) => <tr key={r.id}><td style={{ color: '#e9f0fa' }}>{r.name}</td><td>{(meta.roles || {})[r.role] || r.role}</td><td>{r.department || '—'}</td></tr>)}
+              <div className="card"><h3>Справочник ответственных<span className="sp"><button className="btn sm cyan" onClick={() => { setRespForm({ id: null, name: '', position: '', email: '', phone: '' }); setModal('resp'); }}>＋ Ответственный</button></span></h3>
+                <table><thead><tr><th>ФИО</th><th>Должность</th><th>Контакты</th><th></th></tr></thead><tbody>
+                  {resps.map((r) => <tr key={r.id}><td style={{ color: '#e9f0fa' }}>{r.name}</td><td>{r.position || '—'}</td>
+                    <td className="muted">{[r.email, r.phone].filter(Boolean).join(' · ') || '—'}</td>
+                    <td><button className="btn sm" onClick={() => { setRespForm({ id: r.id, name: r.name, position: r.position || '', email: r.email || '', phone: r.phone || '' }); setModal('resp'); }}>Изменить</button></td></tr>)}
+                  {!resps.length && <tr><td colSpan="4" className="muted">Справочник пуст — добавьте первого.</td></tr>}
                 </tbody></table>
               </div>
               <div className="card"><h3>Пересечения по людям</h3>
-                {(plan && plan.conflicts || []).length ? (
-                  <table><thead><tr><th>Дата</th><th>Кто</th><th>Загрузка</th><th>Работы</th></tr></thead><tbody>
-                    {plan.conflicts.map((c, i) => <tr key={i}><td>{c.date}</td><td>{c.name}</td><td><span className="tag crit">{c.units.toFixed(2)} / {c.capacity}</span></td><td className="muted">{c.tasks.join('; ')}</td></tr>)}
+                {((plan && plan.conflicts) || []).length ? (
+                  <table><thead><tr><th>Дата</th><th>Кто</th><th>Загрузка</th><th>Задачи</th></tr></thead><tbody>
+                    {plan.conflicts.map((c, i) => <tr key={i}><td>{c.date}</td><td>{tidy(c.name || c.resource)}</td>
+                      <td><span className="tag crit">{Number(c.units || 0).toFixed(2)} / {c.capacity}</span></td>
+                      <td className="muted">{tidy(Array.isArray(c.tasks) ? c.tasks.join('; ') : c.tasks)}</td></tr>)}
                   </tbody></table>
                 ) : <div className="empty"><b>Пересечений нет</b>Загрузка людей укладывается в ёмкость.</div>}
               </div>
@@ -481,32 +550,27 @@ export default function App() {
           {tab === 'fields' && (
             <div className="card"><h3>Пользовательские поля</h3>
               <table><thead><tr><th>Ключ</th><th>Название</th><th>Тип</th><th>Статус</th><th></th></tr></thead><tbody>
-                {fields.map((f) => (
-                  <tr key={f.id}><td className="muted">{f.key}</td><td style={{ color: '#e9f0fa' }}>{f.label}</td><td>{f.type}</td>
-                    <td><span className={'tag ' + (f.visible ? 'done' : '')}>{f.visible ? 'видимо' : 'скрыто'}</span></td>
-                    <td>{f.visible ? <button className="btn sm danger" onClick={() => hideField(f.id)}>Скрыть</button> : null}</td></tr>
-                ))}
+                {fields.map((f) => <tr key={f.id}><td className="muted">{f.key}</td><td style={{ color: '#e9f0fa' }}>{f.label}</td><td>{f.type}</td>
+                  <td><span className={'tag ' + (f.visible ? 'done' : '')}>{f.visible ? 'видимо' : 'скрыто'}</span></td>
+                  <td>{f.visible ? <button className="btn sm danger" onClick={() => hideField(f.id)}>Скрыть</button> : null}</td></tr>)}
                 {!fields.length && <tr><td colSpan="5" className="muted">Полей пока нет — создайте первое ниже.</td></tr>}
               </tbody></table>
               <div className="two" style={{ marginTop: 14 }}>
                 <div className="fld"><label>Ключ (латиница)</label><input className="inp" value={nf.key} onChange={(e) => setNf({ ...nf, key: e.target.value })} placeholder="site_ready" /></div>
                 <div className="fld"><label>Название</label><input className="inp" value={nf.label} onChange={(e) => setNf({ ...nf, label: e.target.value })} placeholder="Готовность площадки" /></div>
-                <div className="fld"><label>Тип</label>
-                  <select className="inp" value={nf.type} onChange={(e) => setNf({ ...nf, type: e.target.value })}>
-                    <option value="text">текст</option><option value="int">целое</option><option value="float">число</option><option value="date">дата</option><option value="bool">да/нет</option><option value="list">список</option>
-                  </select></div>
+                <div className="fld"><label>Тип</label><select className="inp" value={nf.type} onChange={(e) => setNf({ ...nf, type: e.target.value })}>
+                  <option value="text">текст</option><option value="int">целое</option><option value="float">число</option><option value="date">дата</option><option value="bool">да/нет</option><option value="list">список</option></select></div>
                 <div className="fld"><label>Ширина, px</label><input className="inp" type="number" value={nf.width} onChange={(e) => setNf({ ...nf, width: +e.target.value })} /></div>
               </div>
               {nf.type === 'list' && <div className="fld"><label>Значения (JSON)</label><input className="inp" value={nf.options} onChange={(e) => setNf({ ...nf, options: e.target.value })} placeholder='["Готово","Частично","Нет"]' /></div>}
               <div className="drow"><button className="btn primary" onClick={addField}>Создать поле</button><button className="btn" onClick={loadFields}>Обновить список</button></div>
-              <p className="muted" style={{ marginTop: 10 }}>Поле создаётся в локальной базе и реестре pm_fields. После синхронизации колонка появится в «Управлении проектами» при его следующем запуске.</p>
             </div>
           )}
 
           {tab === 'settings' && (
             <div className="grid2">
               <div className="card"><h3>Облако Mail</h3>
-                <div className="fld"><label>Логин</label><input className="inp" value={cfg.sync_user} onChange={(e) => setCfg({ ...cfg, sync_user: e.target.value })} placeholder="name@mail.ru" /></div>
+                <div className="fld"><label>Логин</label><input className="inp" value={cfg.sync_user} onChange={(e) => setCfg({ ...cfg, sync_user: e.target.value })} /></div>
                 <div className="fld"><label>Пароль внешнего приложения</label><input className="inp" type="password" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder={cfg.has_secret ? 'сохранён' : 'из Mail ID'} /></div>
                 <div className="two">
                   <div className="fld"><label>Папка базы</label><input className="inp" value={cfg.basa_dir} onChange={(e) => setCfg({ ...cfg, basa_dir: e.target.value })} /></div>
@@ -517,56 +581,185 @@ export default function App() {
               </div>
               <div className="card"><h3>Как это работает</h3>
                 <ul className="list">
-                  <li>База читается из <b>{cfg.basa_dir}/projects.db.gz</b> — той же, что использует «Управление проектами».</li>
-                  <li>Правки сохраняются локально и уходят в облако по кнопке «Синхронизировать».</li>
-                  <li>Конфликты решаются по времени правки: побеждает более свежая запись.</li>
-                  <li>Удаление можно отменить в течение 6 секунд после действия.</li>
-                  <li>Клавиши: <b>/</b> — поиск, <b>Esc</b> — закрыть карточку.</li>
+                  <li>База: <b>{cfg.basa_dir}/projects.db.gz</b> — та же, что у «Управления проектами».</li>
+                  <li>Иерархия: перетащите задачу на другую в дереве или выберите «Входит в задачу» в карточке.</li>
+                  <li>Зависимость: карточка задачи → «Зависимости» → «＋», либо вкладка «Связи».</li>
+                  <li>Ответственный выбирается из справочника, кнопка «＋» открывает его редактирование.</li>
+                  <li>Клавиши: <b>/</b> — поиск, <b>Ctrl+N</b> — новая задача, <b>Esc</b> — закрыть.</li>
                 </ul>
-                <p className="muted">Пароль хранится только на этом устройстве в защищённом хранилище.</p>
               </div>
             </div>
           )}
         </main>
+
+        {selNode && (
+          <section className="drawer">
+            <h2>{clean(selNode.name)}</h2>
+            <div className="sub">№ {selNode.number} · {selNode.work_type || selNode.stage_ru || 'задача'} · {selNode.subproject || 'без подпроекта'}</div>
+            <div className="meta">
+              <u>План</u><span>{ru(selNode.start_plan) || '—'} → {ru(selNode.end_plan) || '—'}</span>
+              <u>Расчёт</u><span>{selNode.level_start || '—'} → {selNode.level_end || '—'}</span>
+              <u>Факт</u><span>{ru(selNode.start_fact) || '—'} → {ru(selNode.end_fact) || '—'}</span>
+              <u>Резерв</u><span style={{ color: selNode.critical ? '#ffb3ba' : '#a9f0cb' }}>{selNode.slack == null ? '—' : selNode.slack + ' дн.'}</span>
+            </div>
+
+            {!edit ? (
+              <div className="drow">
+                <button className="btn primary" onClick={startEdit}>Изменить</button>
+                <button className="btn green" onClick={() => openTask(selNode)}>＋ Подзадача</button>
+                <button className="btn danger" onClick={delWork}>Удалить</button>
+                <button className="btn" onClick={() => setSel(null)}>Закрыть</button>
+              </div>
+            ) : (
+              <>
+                <div className="fld"><label>Наименование</label><input className="inp" value={edit.patch.name} onChange={(e) => setEdit({ ...edit, patch: { ...edit.patch, name: e.target.value } })} /></div>
+                <div className="fld"><label>Ответственный</label><RespCombo value={edit.patch.responsible} onChange={(v) => setEdit({ ...edit, patch: { ...edit.patch, responsible: v } })} /></div>
+                <div className="fld"><label>Статус</label>
+                  <select className="inp" value={edit.patch.status} onChange={(e) => setEdit({ ...edit, patch: { ...edit.patch, status: e.target.value } })}>
+                    {Array.from(new Set(['Не начато', 'В работе', 'Выполнено', ...uniq('status'), edit.patch.status].filter(Boolean))).map((s) => <option key={s} value={s}>{s}</option>)}
+                  </select></div>
+                <div className="fld"><label>Готовность: {edit.patch.progress}%</label>
+                  <input className="rng" type="range" min="0" max="100" step="5" value={edit.patch.progress} onChange={(e) => setEdit({ ...edit, patch: { ...edit.patch, progress: +e.target.value } })} /></div>
+                <div className="two">
+                  <div className="fld"><label>Начало (ДД.ММ.ГГГГ)</label><input className="inp" value={edit.patch.start_plan} onChange={(e) => setEdit({ ...edit, patch: { ...edit.patch, start_plan: e.target.value } })} placeholder="15.01.2026" /></div>
+                  <div className="fld"><label>Длительность</label><input className="inp" type="number" min="0" value={edit.patch.duration_qty} onChange={(e) => setEdit({ ...edit, patch: { ...edit.patch, duration_qty: +e.target.value } })} /></div>
+                </div>
+                <div className="fld"><label>Единица</label><select className="inp" value={edit.patch.duration_unit} onChange={(e) => setEdit({ ...edit, patch: { ...edit.patch, duration_unit: e.target.value } })}>{UNITS.map((u) => <option key={u}>{u}</option>)}</select></div>
+                <div className="drow"><button className="btn primary" onClick={saveWork}>Сохранить</button><button className="btn" onClick={() => setEdit(null)}>Отмена</button></div>
+              </>
+            )}
+
+            <div className="sec">
+              <h4>Иерархия</h4>
+              <div className="fld"><label>Входит в задачу</label>
+                <select className="inp" value={selNode.parent_id ? (merged.find((t) => t.id === selNode.parent_id) || {}).number || '' : ''}
+                  onChange={(e) => reparent(selNode.id, e.target.value ? (byNumber(e.target.value) || {}).id : null)}>
+                  <option value="">— корневая задача —</option>
+                  {merged.filter((t) => t.id !== selNode.id && !descendants(selNode.id).has(t.id)).map((t) => <option key={t.id} value={t.number}>{clean(t.name)}</option>)}
+                </select></div>
+              <div className="muted">Подзадач: {descendants(selNode.id).size}</div>
+            </div>
+
+            <div className="sec">
+              <h4>Зависимости</h4>
+              {links.filter((l) => l.succ_id === selNode.id).map((l) => (
+                <div className="dep" key={l.id}>
+                  <span className={'tag ' + String(l.type).toLowerCase()}>{l.type}</span>
+                  <span className="t" title={clean(l.dep_name)}>{clean(l.dep_name)}</span>
+                  <span className="muted">{l.lag || 0} дн.</span>
+                  <button className="btn sm danger" onClick={() => delLink(l)}>×</button>
+                </div>
+              ))}
+              {!links.filter((l) => l.succ_id === selNode.id).length && <div className="muted" style={{ marginBottom: 8 }}>Задача ни от чего не зависит.</div>}
+              <button className="btn sm cyan" onClick={() => openLink(selNode.number)}>＋ Зависимость</button>
+              {links.filter((l) => l.pred_id === selNode.id).length > 0 && (
+                <div className="muted" style={{ marginTop: 8 }}>От этой задачи зависят: {links.filter((l) => l.pred_id === selNode.id).map((l) => clean(l.work_name)).join(', ')}</div>
+              )}
+            </div>
+          </section>
+        )}
       </div>
 
-      {selNode && (
-        <div className="drawer">
-          <h2>{clean(selNode.name)}</h2>
-          <div className="sub">№ {selNode.number} · {selNode.work_type || selNode.stage_ru || 'работа'} · {selNode.subproject || 'без подпроекта'}</div>
-          <div className="meta">
-            <u>План</u><span>{ru(selNode.start_plan) || '—'} → {ru(selNode.end_plan) || '—'}</span>
-            <u>Расчёт</u><span>{selNode.level_start || '—'} → {selNode.level_end || '—'}</span>
-            <u>Факт</u><span>{ru(selNode.start_fact) || '—'} → {ru(selNode.end_fact) || '—'}</span>
-            <u>Резерв</u><span style={{ color: selNode.critical ? '#ffb3ba' : '#a9f0cb' }}>{selNode.slack == null ? '—' : selNode.slack + ' дн.'}</span>
-            <u>Ответственный</u><span>{selNode.responsible || '—'}</span>
-          </div>
-          {!edit ? (
-            <div className="drow">
-              <button className="btn primary" onClick={startEdit}>Изменить</button>
-              <button className="btn danger" onClick={delWork}>Удалить</button>
-              <button className="btn" onClick={() => setSel(null)}>Закрыть</button>
+      {modal === 'resp' && (
+        <div className="backdrop" onClick={(e) => { if (e.target === e.currentTarget) setModal(null); }}>
+          <div className="modal">
+            <h2>Справочник ответственных</h2>
+            <div className="sub">Записи хранятся в таблице responsibles общей базы — их видит и «Управление проектами».</div>
+            <div className="two">
+              <div className="fld"><label>ФИО</label><input className="inp" value={respForm.name} onChange={(e) => setRespForm({ ...respForm, name: e.target.value })} placeholder="Коваль В.К." /></div>
+              <div className="fld"><label>Должность</label><input className="inp" value={respForm.position} onChange={(e) => setRespForm({ ...respForm, position: e.target.value })} placeholder="Конструктор" /></div>
+              <div className="fld"><label>E-mail</label><input className="inp" value={respForm.email} onChange={(e) => setRespForm({ ...respForm, email: e.target.value })} /></div>
+              <div className="fld"><label>Телефон</label><input className="inp" value={respForm.phone} onChange={(e) => setRespForm({ ...respForm, phone: e.target.value })} /></div>
             </div>
-          ) : (
-            <>
-              <div className="fld"><label>Наименование</label><input className="inp" value={edit.patch.name} onChange={(e) => setEdit({ ...edit, patch: { ...edit.patch, name: e.target.value } })} /></div>
-              <div className="two">
-                <div className="fld"><label>Ответственный</label><input className="inp" value={edit.patch.responsible} onChange={(e) => setEdit({ ...edit, patch: { ...edit.patch, responsible: e.target.value } })} /></div>
-                <div className="fld"><label>Статус</label><input className="inp" value={edit.patch.status} onChange={(e) => setEdit({ ...edit, patch: { ...edit.patch, status: e.target.value } })} /></div>
-              </div>
-              <div className="fld"><label>Готовность: {edit.patch.progress}%</label>
-                <input className="rng" type="range" min="0" max="100" step="5" value={edit.patch.progress} onChange={(e) => setEdit({ ...edit, patch: { ...edit.patch, progress: +e.target.value } })} /></div>
-              <div className="two">
-                <div className="fld"><label>Начало (ДД.ММ.ГГГГ)</label><input className="inp" value={edit.patch.start_plan} onChange={(e) => setEdit({ ...edit, patch: { ...edit.patch, start_plan: e.target.value } })} placeholder="15.01.2026" /></div>
-                <div className="fld"><label>Длительность</label><input className="inp" type="number" min="0" value={edit.patch.duration_qty} onChange={(e) => setEdit({ ...edit, patch: { ...edit.patch, duration_qty: +e.target.value } })} /></div>
-              </div>
-              <div className="fld"><label>Единица</label>
-                <select className="inp" value={edit.patch.duration_unit} onChange={(e) => setEdit({ ...edit, patch: { ...edit.patch, duration_unit: e.target.value } })}>
-                  <option>Календарные дни</option><option>Рабочие дни</option><option>Недели</option>
+            <div className="drow"><button className="btn primary" onClick={saveResp}>{respForm.id ? 'Сохранить изменения' : 'Добавить'}</button>
+              {respForm.id && <button className="btn" onClick={() => setRespForm({ id: null, name: '', position: '', email: '', phone: '' })}>Новая запись</button>}</div>
+            <div className="sec">
+              <h4>Все ответственные ({resps.length})</h4>
+              <table><thead><tr><th>ФИО</th><th>Должность</th><th>Контакты</th><th></th></tr></thead><tbody>
+                {resps.map((r) => (
+                  <tr key={r.id} className={respForm.id === r.id ? 'on' : ''}>
+                    <td style={{ color: '#e9f0fa' }}>{r.name}</td><td>{r.position || '—'}</td>
+                    <td className="muted">{[r.email, r.phone].filter(Boolean).join(' · ') || '—'}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>
+                      <button className="btn sm" onClick={() => setRespForm({ id: r.id, name: r.name, position: r.position || '', email: r.email || '', phone: r.phone || '' })}>Изменить</button>{' '}
+                      <button className="btn sm danger" onClick={() => delResp(r)}>Удалить</button>
+                    </td>
+                  </tr>
+                ))}
+                {!resps.length && <tr><td colSpan="4" className="muted">Пока пусто.</td></tr>}
+              </tbody></table>
+            </div>
+            <div className="foot"><button className="btn" onClick={() => setModal(null)}>Закрыть</button></div>
+          </div>
+        </div>
+      )}
+
+      {modal === 'task' && taskForm && (
+        <div className="backdrop" onClick={(e) => { if (e.target === e.currentTarget) setModal(null); }}>
+          <div className="modal">
+            <h2>Новая задача</h2>
+            <div className="sub">Номер присвоится автоматически. Задача сразу попадёт в дерево и на диаграмму.</div>
+            <div className="fld"><label>Наименование</label><input className="inp" autoFocus value={taskForm.name} onChange={(e) => setTaskForm({ ...taskForm, name: e.target.value })} placeholder="Изготовление корпуса" /></div>
+            <div className="two">
+              <div className="fld"><label>Входит в задачу</label>
+                <select className="inp" value={taskForm.parent} onChange={(e) => setTaskForm({ ...taskForm, parent: e.target.value })}>
+                  <option value="">— корневая —</option>
+                  {merged.map((t) => <option key={t.id} value={t.number}>{clean(t.name)}</option>)}
                 </select></div>
-              <div className="drow"><button className="btn primary" onClick={saveWork}>Сохранить</button><button className="btn" onClick={() => setEdit(null)}>Отмена</button></div>
-            </>
-          )}
+              <div className="fld"><label>Ответственный</label><RespCombo value={taskForm.responsible} onChange={(v) => setTaskForm({ ...taskForm, responsible: v })} /></div>
+              <div className="fld"><label>Вид работ</label>
+                <input className="inp" list="wt" value={taskForm.work_type} onChange={(e) => setTaskForm({ ...taskForm, work_type: e.target.value })} placeholder="Изготовление" />
+                <datalist id="wt">{uniq('work_type').map((v) => <option key={v} value={v} />)}</datalist></div>
+              <div className="fld"><label>Подпроект</label>
+                <input className="inp" list="sp" value={taskForm.subproject} onChange={(e) => setTaskForm({ ...taskForm, subproject: e.target.value })} />
+                <datalist id="sp">{uniq('subproject').map((v) => <option key={v} value={v} />)}</datalist></div>
+              <div className="fld"><label>Начало (ДД.ММ.ГГГГ)</label><input className="inp" value={taskForm.start_plan} onChange={(e) => setTaskForm({ ...taskForm, start_plan: e.target.value })} /></div>
+              <div className="fld"><label>Длительность</label><input className="inp" type="number" min="0" value={taskForm.duration_qty} onChange={(e) => setTaskForm({ ...taskForm, duration_qty: +e.target.value })} /></div>
+              <div className="fld"><label>Единица</label><select className="inp" value={taskForm.duration_unit} onChange={(e) => setTaskForm({ ...taskForm, duration_unit: e.target.value })}>{UNITS.map((u) => <option key={u}>{u}</option>)}</select></div>
+              <div className="fld"><label>Статус</label><select className="inp" value={taskForm.status} onChange={(e) => setTaskForm({ ...taskForm, status: e.target.value })}>
+                {Array.from(new Set(['Не начато', 'В работе', 'Выполнено', ...uniq('status')])).map((s) => <option key={s}>{s}</option>)}</select></div>
+            </div>
+            <div className="sec">
+              <h4>Зависимость (необязательно)</h4>
+              <div className="two">
+                <div className="fld"><label>Зависит от задачи</label>
+                  <select className="inp" value={taskForm.depends_on} onChange={(e) => setTaskForm({ ...taskForm, depends_on: e.target.value })}>
+                    <option value="">— нет —</option>
+                    {merged.map((t) => <option key={t.id} value={t.number}>{clean(t.name)}</option>)}
+                  </select></div>
+                <div className="fld"><label>Тип связи</label><select className="inp" value={taskForm.link_type} onChange={(e) => setTaskForm({ ...taskForm, link_type: e.target.value })}>
+                  {LINKS.map(([k, v]) => <option key={k} value={k}>{k} · {v}</option>)}</select></div>
+              </div>
+              <div className="fld" style={{ maxWidth: 200 }}><label>Лаг, дней</label><input className="inp" type="number" value={taskForm.lag} onChange={(e) => setTaskForm({ ...taskForm, lag: +e.target.value })} /></div>
+            </div>
+            <div className="foot"><button className="btn" onClick={() => setModal(null)}>Отмена</button><button className="btn primary" onClick={createTask}>Создать задачу</button></div>
+          </div>
+        </div>
+      )}
+
+      {modal === 'link' && linkForm && (
+        <div className="backdrop" onClick={(e) => { if (e.target === e.currentTarget) setModal(null); }}>
+          <div className="modal" style={{ width: 'min(620px,96vw)' }}>
+            <h2>Новая зависимость</h2>
+            <div className="sub">Пример: «Производство» зависит от «Проектирования» по типу FS — производство начнётся после окончания проектирования.</div>
+            <div className="fld"><label>Задача-преемник (которая зависит)</label>
+              <select className="inp" value={linkForm.number} onChange={(e) => setLinkForm({ ...linkForm, number: e.target.value })}>
+                <option value="">— выберите —</option>
+                {merged.map((t) => <option key={t.id} value={t.number}>{clean(t.name)}</option>)}
+              </select></div>
+            <div className="fld"><label>Зависит от (предшественник)</label>
+              <select className="inp" value={linkForm.depends} onChange={(e) => setLinkForm({ ...linkForm, depends: e.target.value })}>
+                <option value="">— выберите —</option>
+                {merged.filter((t) => String(t.number) !== String(linkForm.number)).map((t) => <option key={t.id} value={t.number}>{clean(t.name)}</option>)}
+              </select></div>
+            <div className="two">
+              <div className="fld"><label>Тип связи</label><select className="inp" value={linkForm.type} onChange={(e) => setLinkForm({ ...linkForm, type: e.target.value })}>
+                {LINKS.map(([k, v]) => <option key={k} value={k}>{k} · {v}</option>)}</select></div>
+              <div className="fld"><label>Лаг, дней</label><input className="inp" type="number" value={linkForm.lag} onChange={(e) => setLinkForm({ ...linkForm, lag: +e.target.value })} /></div>
+            </div>
+            <div className="hint">Циклы запрещены: если связь замыкает цепочку, приложение сообщит об этом и не сохранит её.</div>
+            <div className="foot"><button className="btn" onClick={() => setModal(null)}>Отмена</button><button className="btn primary" onClick={addLink}>Создать связь</button></div>
+          </div>
         </div>
       )}
 

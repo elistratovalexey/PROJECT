@@ -98,7 +98,14 @@ async function readProject(db, id) {
   const deadline = parseDate(prow.deadline || prow.delivery_date || '') || ends[ends.length - 1] || start;
   return {
     project: { id: 'basa' + pid, name: prow.name, start_date: start, deadline: deadline < start ? start : deadline, priority: 5 },
-    tasks, deps, alloc, resources, source: 'Basa_project / plan_fact'
+    tasks,
+    deps: deps.map((d) => {
+      const s = tasks.find((t) => t.id === d.succ_id), p = tasks.find((t) => t.id === d.pred_id);
+      return Object.assign({}, d, { work_number: s ? s.number : null, work_name: s ? s.name : '—', dep_number: p ? p.number : null, dep_name: p ? p.name : '—' });
+    }),
+    alloc: alloc.map((a) => Object.assign({}, a, { res_id: a.resource_id, load: a.units })),
+    resources: resources.map((r) => Object.assign({}, r, { title: r.name, role_ru: r.role, department: r.department || '' })),
+    source: 'Basa_project / plan_fact'
   };
 }
 module.exports = { listProjects, readProject, parseDate, durationDays, stageOf, roleOf };

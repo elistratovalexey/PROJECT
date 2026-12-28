@@ -120,7 +120,15 @@ function createApi(opts) {
       await repo.setMeta(d, 'sync_status', 'принято ' + r.applied + ', отправлено ' + r.pushed);
       return r;
     }
-    if (method === 'basa.update') {
+    if (method === 'basa.create') { if (!opts.basaWrite) throw new Error('Недоступно'); return opts.basaWrite('create', args); }
+    if (method === 'basa.parent') { if (!opts.basaWrite) throw new Error('Недоступно'); return opts.basaWrite('parent', args); }
+    if (method === 'basa.links') { if (!opts.basaWrite) throw new Error('Недоступно'); return opts.basaWrite('links', args); }
+    if (method === 'basa.link.add') { if (!opts.basaWrite) throw new Error('Недоступно'); return opts.basaWrite('link.add', args); }
+    if (method === 'basa.link.del') { if (!opts.basaWrite) throw new Error('Недоступно'); return opts.basaWrite('link.del', args); }
+    if (method === 'basa.resp.list') { if (!opts.basaResp) throw new Error('Недоступно'); return opts.basaResp('list', args); }
+    if (method === 'basa.resp.add') { if (!opts.basaResp) throw new Error('Недоступно'); return opts.basaResp('add', args); }
+    if (method === 'basa.resp.update') { if (!opts.basaResp) throw new Error('Недоступно'); return opts.basaResp('update', args); }
+    if (method === 'basa.resp.del') { if (!opts.basaResp) throw new Error('Недоступно'); return opts.basaResp('del', args); }    if (method === 'basa.update') {
       if (!opts.basaWrite) throw new Error('Запись недоступна на этой платформе');
       return opts.basaWrite('update', args);
     }
