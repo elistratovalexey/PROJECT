@@ -2,6 +2,15 @@
 <html lang="ru">
   <head>
     <meta charset="utf-8" />
+    <script>
+      window.addEventListener('error', function (e) {
+        var r = document.getElementById('root') || document.body;
+        if (!r) return;
+        var msg = (e && (e.message || (e.error && e.error.message))) || 'неизвестная ошибка';
+        var stack = (e && e.error && e.error.stack) || '';
+        r.innerHTML = '<pre style="padding:16px;color:#b91c1c;white-space:pre-wrap">Ошибка интерфейса:\n' + msg + '\n' + stack + '</pre>';
+      });
+    </script>
     <title>Project Manager</title>
     <style>
       body{margin:0;font-family:system-ui,Segoe UI,Roboto,sans-serif;background:#f6f7f9;color:#1c1f23}
@@ -31,15 +40,6 @@
   </head>
   <body>
     <div id="root"><div style="padding:16px;font-family:system-ui">Загрузка интерфейса…</div></div>
-    <script>
-      window.addEventListener('error', function (e) {
-        var r = document.getElementById('root');
-        if (!r) return;
-        var msg = (e && (e.message || (e.error && e.error.message))) || 'неизвестная ошибка';
-        var stack = (e && e.error && e.error.stack) || '';
-        r.innerHTML = '<pre style="padding:16px;color:#b91c1c;white-space:pre-wrap">Ошибка интерфейса:\n' + msg + '\n' + stack + '</pre>';
-      });
-    </script>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
