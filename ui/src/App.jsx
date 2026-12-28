@@ -20,12 +20,8 @@ const ru = (s) => { const d = dt(s); return d ? iso(d).split('-').reverse().join
 const t0 = (s) => { const d = dt(s); return d ? d.getTime() : NaN; };
 const isWork = (d) => d.getUTCDay() !== 0 && d.getUTCDay() !== 6;
 const addW = (s, n) => { const d = dt(s); if (!d) return null; let k = 0; const step = n < 0 ? -1 : 1; while (k < Math.abs(n)) { d.setUTCDate(d.getUTCDate() + step); if (isWork(d)) k++; } return iso(d); };
-const diffW = (a, b) => {
-  const x = dt(a), y = dt(b); if (!x || !y) return 0;
-  let n = 0, cur = new Date(x.getTime()); const dir = y > x ? 1 : -1; let guard = 0;
-  while (cur.getTime() !== y.getTime() && guard++ < 4000) { cur.setUTCDate(cur.getUTCDate() + dir); if (isWork(cur)) n += dir; }
-  return n;
-};
+const diffW = (a, b) => { const x = dt(a), y = dt(b); if (!x || !y) return 0; let n = 0, cur = new Date(x.getTime()); const dir = y > x ? 1 : -1; let g = 0; while (cur.getTime() !== y.getTime() && g++ < 4000) { cur.setUTCDate(cur.getUTCDate() + dir); if (isWork(cur)) n += dir; } return n; };
+const initials = (n) => String(n || '?').trim().split(/[\s.]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 const HUE = { design:'#2f7dff', materials:'#a78bfa', procure_long:'#22d3ee', procure_short:'#38bdf8', manufacturing:'#f7b32b',
   assembly:'#fb923c', testing:'#f472b6', transport:'#94a3b8', installation:'#2fd07a', commissioning:'#4ade80', software:'#c084fc', acceptance:'#facc15' };
 const hue = (t) => HUE[t.stage] || '#2f7dff';
@@ -115,6 +111,9 @@ export default function App() {
   const [fields, setFields] = useState([]);
   const [nf, setNf] = useState({ key: '', label: '', type: 'text', options: '', width: 120 });
   const [resps, setResps] = useState([]);
+  const [respQuery, setRespQuery] = useState('');
+  const [respErr, setRespErr] = useState('');
+  const [allDays, setAllDays] = useState(false);
   const [modal, setModal] = useState(null);
   const [respForm, setRespForm] = useState({ id: null, name: '', position: '', email: '', phone: '' });
   const [taskForm, setTaskForm] = useState(null);
@@ -157,7 +156,10 @@ export default function App() {
   }, [modal, data]);
 
   const reload = async (id) => { const p = id || pid; if (p) setData(await call('basa.project', { id: p })); };
-  const loadResps = async () => { try { setResps(await call('basa.resp.list')); } catch (e) { setResps([]); } };
+  const loadResps = async () => {
+    try { const r = await call('basa.resp.list'); setResps(r); setRespErr(''); return r; }
+    catch (e) { setRespErr(e.message); return null; }
+  };
 
   useEffect(() => { run(async () => {
     setMeta(await call('meta'));
@@ -204,12 +206,7 @@ export default function App() {
   const merged = useMemo(() => {
     if (!ds) return [];
     const byId = new Map((plan ? plan.tasks : []).map((t) => [t.id, t]));
-    return ds.tasks.map((t) => {
-      const p = byId.get(t.id) || {};
-      const o = Object.assign({}, t);
-      PLAN_KEYS.forEach((k) => { if (p[k] !== undefined) o[k] = p[k]; });
-      return o;
-    });
+    return ds.tasks.map((t) => { const p = byId.get(t.id) || {}; const o = Object.assign({}, t); PLAN_KEYS.forEach((k) => { if (p[k] !== undefined) o[k] = p[k]; }); return o; });
   }, [ds, plan]);
 
   const pass = (t) => {
@@ -224,12 +221,11 @@ export default function App() {
   };
 
   const treeData = useMemo(() => {
-    if (!ds) return { rows: [], hidden: 0, rescued: 0 };
+    if (!ds) return { rows: [], hidden: 0 };
     const roots = tree.build(merged, { group: view.groupSub });
     const flatAll = tree.flatten(roots, collapsed, '');
     const present = new Set(flatAll.map((r) => r.node.id));
-    const missing = merged.filter((t) => !present.has(t.id));
-    const rescued = missing.map((n) => ({ node: Object.assign({}, n, { children: [], agg: { kids: 0, count: 1, progress: n.progress || 0 } }), depth: 0, kids: false, open: false, rescued: true }));
+    const rescued = merged.filter((t) => !present.has(t.id)).map((n) => ({ node: Object.assign({}, n, { children: [], agg: { kids: 0, count: 1, progress: n.progress || 0 } }), depth: 0, kids: false, open: false, rescued: true }));
     let base;
     if (sort === 'tree') base = flatAll.concat(rescued);
     else {
@@ -244,8 +240,7 @@ export default function App() {
       base = arr.map((n) => ({ node: n, depth: 0, kids: false, open: false }));
     }
     const shown = base.filter((r) => r.kids || pass(r.node) || r.rescued);
-    const shownTasks = shown.filter((r) => !r.kids).length;
-    return { rows: shown, hidden: Math.max(0, merged.length - shownTasks), rescued: rescued.length };
+    return { rows: shown, hidden: Math.max(0, merged.length - shown.filter((r) => !r.kids).length) };
   }, [ds, merged, collapsed, query, filter, sort, view.showDone, view.critOnly, view.mode, view.groupSub]);
 
   const rows = treeData.rows;
@@ -257,6 +252,22 @@ export default function App() {
   const secToggle = (k) => setSecs((s) => ({ ...s, [k]: !s[k] }));
   const expandPath = (id) => setCollapsed((c) => { const n = new Set(c); tree.ancestorsOf(merged, id).forEach((a) => n.delete(a)); return n; });
   const showEverything = () => { setFilter('all'); setQuery(''); setSort('tree'); setCollapsed(new Set()); setView((v) => ({ ...v, showDone: true, critOnly: false })); toast({ text: 'Показаны все задачи проекта', tone: 'ok' }); };
+
+  const overload = useMemo(() => {
+    if (!plan) return [];
+    if (plan.overload && plan.overload.length) return plan.overload;
+    const per = new Map();
+    (plan.conflicts || []).forEach((c) => {
+      const k = tidy(c.name || c.resource || '—');
+      const cur = per.get(k) || { name: k, days: 0, max: 0, capacity: c.capacity || 1, first: c.date, last: c.date, tasks: new Set() };
+      cur.days++; cur.max = Math.max(cur.max, Number(c.units) || 0);
+      if (c.date && (!cur.first || c.date < cur.first)) cur.first = c.date;
+      if (c.date && (!cur.last || c.date > cur.last)) cur.last = c.date;
+      (Array.isArray(c.tasks) ? c.tasks : []).forEach((t) => cur.tasks.add(t));
+      per.set(k, cur);
+    });
+    return Array.from(per.values()).map((x) => ({ ...x, tasks: Array.from(x.tasks) })).sort((a, b) => b.days - a.days);
+  }, [plan]);
 
   const breakdown = useMemo(() => {
     if (!selNode || !plan) return null;
@@ -280,9 +291,7 @@ export default function App() {
     if (!cands.length && plan.start_date) cands.push({ v: plan.start_date, why: 'старт проекта' });
     let es = null, driver = null;
     cands.forEach((c) => { if (!es || t0(c.v) > t0(es)) { es = c.v; driver = c; } });
-    const ef = es ? addW(es, dur) : null;
-    const levShift = (selNode.level_start && selNode.es) ? diffW(selNode.es, selNode.level_start) : 0;
-    return { dur, planStart, preds, es, ef, driver, levShift };
+    return { dur, planStart, preds, es, ef: es ? addW(es, dur) : null, driver, levShift: (selNode.level_start && selNode.es) ? diffW(selNode.es, selNode.level_start) : 0 };
   }, [selNode, plan, merged, activeLinks, calc]);
 
   const openTask = (parent) => {
@@ -337,25 +346,20 @@ export default function App() {
     if ((prev ? prev.id : null) === (target ? target.id : null)) { reveal(src.id); toast({ text: target ? 'Задача уже входит в «' + clean(target.name) + '»' : 'Задача уже корневая' }); return; }
     const prevNum = prev ? prev.number : '';
     setData((d) => ({ ...d, dataset: { ...d.dataset, tasks: d.dataset.tasks.map((t) => t.id === src.id ? { ...t, parent_id: target ? target.id : null } : t) } }));
-    try {
-      await call('basa.parent', { project: pid, number: src.number, parent: target ? target.number : '' });
-    } catch (e) {
-      setData((d) => ({ ...d, dataset: { ...d.dataset, tasks: d.dataset.tasks.map((t) => t.id === src.id ? { ...t, parent_id: prev ? prev.id : null } : t) } }));
-      throw e;
-    }
-    await reload();
-    setSel(src.id); expandPath(src.id); reveal(src.id);
+    try { await call('basa.parent', { project: pid, number: src.number, parent: target ? target.number : '' }); }
+    catch (e) { setData((d) => ({ ...d, dataset: { ...d.dataset, tasks: d.dataset.tasks.map((t) => t.id === src.id ? { ...t, parent_id: prev ? prev.id : null } : t) } })); throw e; }
+    await reload(); setSel(src.id); expandPath(src.id); reveal(src.id);
     toast({ text: target ? '«' + clean(src.name) + '» → в «' + clean(target.name) + '»' : '«' + clean(src.name) + '» → корневая задача', tone: 'ok',
       action: { label: 'Отменить', fn: () => run(async () => { await call('basa.parent', { project: pid, number: src.number, parent: prevNum }); await reload(); expandPath(src.id); reveal(src.id); }) } });
   });
-  const openLink = (workNumber) => { setLinkForm({ number: String(workNumber || (selNode ? selNode.number : '')), depends: '', type: 'FS', lag: 0 }); setModal('link'); };
+  const openLink = (n) => { setLinkForm({ number: String(n || (selNode ? selNode.number : '')), depends: '', type: 'FS', lag: 0 }); setModal('link'); };
   const addLink = () => run(async () => {
     const f = linkForm;
     if (!f.number || !f.depends) throw new Error('Выберите обе задачи');
     if (String(f.number) === String(f.depends)) throw new Error('Задача не может зависеть от самой себя');
     await call('basa.link.add', { project: pid, number: Number(f.number), depends: Number(f.depends), type: f.type, lag: Number(f.lag) || 0 });
     setModal(null); setLinkForm(null); await reload();
-    toast({ text: f.type === 'NONE' ? 'Связь сохранена как «Нет связи» — на расчёт не влияет' : 'Зависимость добавлена: ' + f.type, tone: 'ok' });
+    toast({ text: f.type === 'NONE' ? 'Связь «Нет связи» сохранена — на расчёт не влияет' : 'Зависимость добавлена: ' + f.type, tone: 'ok' });
   });
   const delLink = (l) => run(async () => {
     await call('basa.link.del', { id: linkId(l) }); await reload();
@@ -371,18 +375,31 @@ export default function App() {
       await reload(); toast({ text: 'Отмечено выполненных: ' + ids.length, tone: 'ok' });
     } catch (e) { setData(snapshot); setErr(e.message); }
   });
+
   const saveResp = () => run(async () => {
     const f = respForm;
     if (!String(f.name || '').trim()) throw new Error('Укажите ФИО');
-    if (f.id) await call('basa.resp.update', { id: f.id, patch: { name: f.name.trim(), position: f.position, email: f.email, phone: f.phone } });
-    else await call('basa.resp.add', { name: f.name.trim(), position: f.position, email: f.email, phone: f.phone });
+    if (f.id) {
+      const r = await call('basa.resp.update', { id: f.id, patch: { name: f.name.trim(), position: f.position, email: f.email, phone: f.phone } });
+      if (r && r.renamed) await reload();
+    } else await call('basa.resp.add', { name: f.name.trim(), position: f.position, email: f.email, phone: f.phone });
     setRespForm({ id: null, name: '', position: '', email: '', phone: '' });
-    await loadResps(); toast({ text: f.id ? 'Ответственный обновлён' : 'Ответственный добавлен', tone: 'ok' });
+    await loadResps();
+    toast({ text: f.id ? 'Ответственный обновлён' : 'Ответственный добавлен в справочник', tone: 'ok' });
   });
   const delResp = (r) => run(async () => {
-    await call('basa.resp.del', { id: r.id }); await loadResps();
-    toast({ text: 'Удалён: ' + r.name, tone: 'warn', action: { label: 'Вернуть', fn: () => run(async () => { await call('basa.resp.add', { name: r.name, position: r.position, email: r.email, phone: r.phone }); await loadResps(); }) } });
+    const res = await call('basa.resp.del', { id: r.id });
+    await loadResps();
+    if (respForm.id === r.id) setRespForm({ id: null, name: '', position: '', email: '', phone: '' });
+    toast({ text: 'Удалён: ' + r.name + (res && res.used ? ' (в задачах остался назначенным)' : ''), tone: 'warn',
+      action: { label: 'Вернуть', fn: () => run(async () => { const row = (res && res.row) || r; await call('basa.resp.add', row); await loadResps(); }) } });
   });
+  const importResp = () => run(async () => {
+    const r = await call('basa.resp.import');
+    await loadResps();
+    toast({ text: r.added ? 'Импортировано из задач: ' + r.added : 'Все исполнители задач уже в справочнике', tone: 'ok' });
+  });
+
   const loadFields = () => run(async () => setFields(await call('basa.fields')));
   const addField = () => run(async () => { await call('basa.field.add', nf); setNf({ key: '', label: '', type: 'text', options: '', width: 120 }); await loadFields(); await reload(); toast({ text: 'Поле создано', tone: 'ok' }); });
   const hideField = (id) => run(async () => { await call('basa.field.hide', { id }); await loadFields(); toast({ text: 'Поле скрыто', tone: 'warn' }); });
@@ -409,6 +426,8 @@ export default function App() {
   }, [plan]);
   const uniq = (k) => Array.from(new Set(merged.map((t) => t[k]).filter(Boolean))).sort((a, b) => String(a).localeCompare(String(b), 'ru'));
   const respNames = Array.from(new Set([...resps.map((r) => r.name), ...merged.map((t) => t.responsible).filter(Boolean)])).sort((a, b) => String(a).localeCompare(String(b), 'ru'));
+  const shownResps = resps.filter((r) => !respQuery || [r.name, r.position, r.email, r.phone].some((v) => String(v || '').toLowerCase().includes(respQuery.toLowerCase())));
+  const dayRows = (plan && plan.conflicts) || [];
 
   const Sw = ({ on, set, children }) => (
     <span className={'sw' + (on ? ' on' : '')} role="switch" aria-checked={on} tabIndex={0} onClick={() => set(!on)}
@@ -430,6 +449,21 @@ export default function App() {
       </button>
       {secs[id] && <div className="sec-b">{children}</div>}
     </div>
+  );
+  const RespEditor = () => (
+    <>
+      <div className="two">
+        <div className="fld"><label>ФИО</label><input className="inp" value={respForm.name} onChange={(e) => setRespForm({ ...respForm, name: e.target.value })} placeholder="Коваль В.К." /></div>
+        <div className="fld"><label>Должность</label><input className="inp" value={respForm.position} onChange={(e) => setRespForm({ ...respForm, position: e.target.value })} placeholder="Конструктор" /></div>
+        <div className="fld"><label>E-mail</label><input className="inp" value={respForm.email} onChange={(e) => setRespForm({ ...respForm, email: e.target.value })} placeholder="name@mail.ru" /></div>
+        <div className="fld"><label>Телефон</label><input className="inp" value={respForm.phone} onChange={(e) => setRespForm({ ...respForm, phone: e.target.value })} placeholder="+7 ..." /></div>
+      </div>
+      <div className="drow">
+        <button className="btn primary" onClick={saveResp} disabled={busy}>{respForm.id ? 'Сохранить изменения' : 'Добавить в справочник'}</button>
+        {respForm.id && <button className="btn" onClick={() => setRespForm({ id: null, name: '', position: '', email: '', phone: '' })}>Новая запись</button>}
+        <button className="btn" onClick={importResp} disabled={busy}>Импорт из задач</button>
+      </div>
+    </>
   );
 
   return (
@@ -462,7 +496,7 @@ export default function App() {
         <select className="mini" value={sort} onChange={(e) => setSort(e.target.value)}>
           <option value="tree">Дерево</option><option value="start">По дате</option><option value="slack">По резерву</option><option value="progress">По готовности</option><option value="name">По алфавиту</option>
         </select>
-        <select className="mini" value={view.mode} onChange={(e) => setView({ ...view, mode: e.target.value })} title="Какие даты показывать">
+        <select className="mini" value={view.mode} onChange={(e) => setView({ ...view, mode: e.target.value })}>
           <option value="level">Даты: с людьми</option><option value="cpm">Даты: CPM</option><option value="plan">Даты: план</option>
         </select>
         <div className="tool"><label>Масштаб</label><input type="range" min="6" max="34" value={view.dayW} onChange={(e) => setView({ ...view, dayW: +e.target.value })} /><span className="val">{view.dayW}</span></div>
@@ -470,7 +504,7 @@ export default function App() {
         <div className="tool"><Sw on={view.grid} set={(v) => setView({ ...view, grid: v })}>Сетка</Sw></div>
         <div className="tool"><Sw on={view.labels} set={(v) => setView({ ...view, labels: v })}>Подписи</Sw></div>
         <div className="tool"><Sw on={view.ghost} set={(v) => setView({ ...view, ghost: v })}>План-подложка</Sw></div>
-        <div className="tool"><Sw on={view.groupSub} set={(v) => setView({ ...view, groupSub: v })}>Группы по подпроектам</Sw></div>
+        <div className="tool"><Sw on={view.groupSub} set={(v) => setView({ ...view, groupSub: v })}>Группы</Sw></div>
         <div className="tool"><Sw on={view.critOnly} set={(v) => setView({ ...view, critOnly: v })}>Критические</Sw></div>
         <div className="tool"><Sw on={view.showDone} set={(v) => setView({ ...view, showDone: v })}>Выполненные</Sw></div>
         <div className="tool"><label>Акцент</label><input type="color" value={view.accent} onChange={(e) => setView({ ...view, accent: e.target.value })} /></div>
@@ -492,9 +526,7 @@ export default function App() {
               <button className="btn sm" onClick={() => setCollapsed(new Set())}>Развернуть</button>
               <button className="btn sm" onClick={() => setCollapsed(new Set((ds ? ds.tasks : []).map((t) => t.id)))}>Свернуть</button>
             </div>
-            {treeData.hidden > 0 && (
-              <div className="hidden-note">Скрыто фильтрами: {treeData.hidden}<button onClick={showEverything}>Показать все</button></div>
-            )}
+            {treeData.hidden > 0 && <div className="hidden-note">Скрыто фильтрами: {treeData.hidden}<button onClick={showEverything}>Показать все</button></div>}
             <div className="muted">Перетащите задачу на другую — станет подзадачей; в нижнюю полосу — корневой.</div>
           </div>
           <div className="tree">
@@ -529,8 +561,7 @@ export default function App() {
             onDragOver={(e) => { if (dragId) { e.preventDefault(); setRootDrop(true); } }}
             onDragLeave={() => setRootDrop(false)}
             onDrop={(e) => { e.preventDefault(); const src = dragId; setDragId(null); setRootDrop(false); if (src) reparent(src, null); }}>
-            <span>Задач: {ds ? ds.tasks.length : 0} · показано: {rows.filter((r) => !r.kids).length} · связей: {activeLinks.length}</span>
-            <span className="muted">сюда — в корень</span>
+            <span>Задач: {ds ? ds.tasks.length : 0} · показано: {rows.filter((r) => !r.kids).length}</span><span className="muted">сюда — в корень</span>
           </div>
         </aside>
 
@@ -553,7 +584,7 @@ export default function App() {
                 <div className="kpi" style={{ '--k': '#22d3ee' }}><u>Готовность</u><b>{stats.avg}%</b><s>{stats.done} из {stats.total} завершено</s>
                   <div className="prog" style={{ marginTop: 8 }}><i style={{ width: stats.avg + '%' }} /></div></div>
                 <div className="kpi" style={{ '--k': '#f7b32b' }}><u>Критический путь</u><b>{stats.crit}</b><s>задач без резерва</s></div>
-                <div className="kpi" style={{ '--k': '#a78bfa' }}><u>Пересечения людей</u><b>{stats.conflicts}</b><s>дней с перегрузкой</s></div>
+                <div className="kpi" style={{ '--k': '#a78bfa' }}><u>Перегрузки людей</u><b>{overload.length}</b><s>{stats.conflicts} дней с перегрузкой</s></div>
               </div>
               <div className="card">
                 <h3>Диаграмма Ганта · {view.mode === 'plan' ? 'плановые даты' : view.mode === 'cpm' ? 'расчёт CPM' : 'с учётом людей'}
@@ -617,7 +648,7 @@ export default function App() {
 
           {tab === 'links' && ds && (
             <>
-              <div className="hint"><b>Типы связей.</b> FS — преемник стартует после финиша предшественника. SS — старт к старту, FF — финиш к финишу, SF — старт после финиша. <b>Нет связи</b> — запись хранится, но на расчёт не влияет. Иерархия («входит в задачу») только группирует дерево и даты не сдвигает.</div>
+              <div className="hint"><b>Типы связей.</b> FS — преемник стартует после финиша предшественника. SS — старт к старту, FF — финиш к финишу, SF — старт после финиша. <b>Нет связи</b> — запись хранится, но на расчёт не влияет. Иерархия только группирует дерево.</div>
               <div className="card"><h3>Связи проекта<span className="sp"><button className="btn sm cyan" onClick={() => openLink()}>＋ Зависимость</button></span></h3>
                 {allLinks.length ? (
                   <table><thead><tr><th>Задача (преемник)</th><th>Тип</th><th>Зависит от</th><th>Лаг</th><th>Влияние</th><th></th></tr></thead><tbody>
@@ -636,26 +667,72 @@ export default function App() {
             </>
           )}
 
-          {tab === 'people' && ds && (
-            <div className="grid2">
-              <div className="card"><h3>Справочник ответственных<span className="sp"><button className="btn sm cyan" onClick={() => { setRespForm({ id: null, name: '', position: '', email: '', phone: '' }); setModal('resp'); }}>＋ Ответственный</button></span></h3>
-                <table><thead><tr><th>ФИО</th><th>Должность</th><th>Контакты</th><th></th></tr></thead><tbody>
-                  {resps.map((r) => <tr key={r.id}><td style={{ color: '#e9f0fa' }}>{r.name}</td><td>{r.position || '—'}</td>
-                    <td className="muted">{[r.email, r.phone].filter(Boolean).join(' · ') || '—'}</td>
-                    <td><button className="btn sm" onClick={() => { setRespForm({ id: r.id, name: r.name, position: r.position || '', email: r.email || '', phone: r.phone || '' }); setModal('resp'); }}>Изменить</button></td></tr>)}
-                  {!resps.length && <tr><td colSpan="4" className="muted">Справочник пуст — добавьте первого.</td></tr>}
-                </tbody></table>
+          {tab === 'people' && (
+            <>
+              <div className="ribbon info">
+                Справочник читается из таблицы <b style={{ margin: '0 4px' }}>responsibles</b> общей базы «{cfg.basa_dir}» — той же, что использует «Управление проектами».
+                <span className="sp">
+                  <button className="btn sm" onClick={() => run(loadResps)}>Обновить</button>
+                  <button className="btn sm cyan" onClick={importResp} disabled={!ds}>Импорт из задач</button>
+                  <button className="btn sm green" onClick={() => { setRespForm({ id: null, name: '', position: '', email: '', phone: '' }); setModal('resp'); }}>＋ Ответственный</button>
+                </span>
               </div>
-              <div className="card"><h3>Пересечения по людям</h3>
-                {((plan && plan.conflicts) || []).length ? (
-                  <table><thead><tr><th>Дата</th><th>Кто</th><th>Загрузка</th><th>Задачи</th></tr></thead><tbody>
-                    {plan.conflicts.map((c, i) => <tr key={i}><td>{ru(c.date)}</td><td>{tidy(c.name || c.resource)}</td>
-                      <td><span className="tag crit">{Number(c.units || 0).toFixed(2)} / {c.capacity}</span></td>
-                      <td className="muted">{tidy(Array.isArray(c.tasks) ? c.tasks.join('; ') : c.tasks)}</td></tr>)}
-                  </tbody></table>
-                ) : <div className="empty"><b>Пересечений нет</b>Загрузка людей укладывается в ёмкость.</div>}
+              {respErr && <div className="ribbon err">Справочник: {respErr}<button className="x" onClick={() => setRespErr('')}>×</button></div>}
+              <div className="grid2">
+                <div className="card">
+                  <h3>Справочник ответственных · {resps.length}
+                    <span className="sp"><input className="mini" style={{ minWidth: 150 }} placeholder="Поиск по ФИО…" value={respQuery} onChange={(e) => setRespQuery(e.target.value)} /></span></h3>
+                  <RespEditor />
+                  <div style={{ maxHeight: '42vh', overflow: 'auto', marginTop: 12 }}>
+                    <table><thead><tr><th>ФИО</th><th>Должность</th><th>Контакты</th><th>Задач</th><th></th></tr></thead><tbody>
+                      {shownResps.map((r) => (
+                        <tr key={r.id} className={respForm.id === r.id ? 'on' : ''}>
+                          <td><div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><span className="avatar" style={{ width: 26, height: 26, flex: '0 0 26px', fontSize: 10 }}>{initials(r.name)}</span><span style={{ color: '#e9f0fa' }}>{r.name}</span></div></td>
+                          <td>{r.position || '—'}</td>
+                          <td className="muted">{[r.email, r.phone].filter(Boolean).join(' · ') || '—'}</td>
+                          <td><span className={'tag ' + (r.tasks ? 'done' : '')}>{r.tasks}</span></td>
+                          <td style={{ whiteSpace: 'nowrap' }}>
+                            <button className="btn sm" onClick={() => setRespForm({ id: r.id, name: r.name, position: r.position || '', email: r.email || '', phone: r.phone || '' })}>Изменить</button>{' '}
+                            <button className="btn sm danger" onClick={() => delResp(r)}>Удалить</button>
+                          </td>
+                        </tr>
+                      ))}
+                      {!shownResps.length && <tr><td colSpan="5" className="muted">{resps.length ? 'Ничего не найдено по запросу.' : 'Справочник пуст — нажмите «Импорт из задач» или добавьте запись вручную.'}</td></tr>}
+                    </tbody></table>
+                  </div>
+                </div>
+                <div className="card">
+                  <h3>Перегрузки по людям
+                    <span className="sp"><button className="btn sm" onClick={() => setAllDays(!allDays)}>{allDays ? 'Свернуть дни' : 'По дням'}</button></span></h3>
+                  {overload.length ? (
+                    <>
+                      {overload.map((o) => (
+                        <div className="person" key={o.name}>
+                          <span className="avatar">{initials(o.name)}</span>
+                          <div className="grow">
+                            <div className="nm2">{o.name}</div>
+                            <div className="muted">{ru(o.first)} → {ru(o.last)} · пик {Number(o.max).toFixed(2)} при ёмкости {o.capacity}</div>
+                            <div className="load" style={{ marginTop: 5 }}><i style={{ width: Math.min(100, (o.max / Math.max(1, o.capacity)) * 50) + '%' }} /></div>
+                          </div>
+                          <span className="tag crit">{o.days} дн.</span>
+                        </div>
+                      ))}
+                      {allDays && (
+                        <div style={{ maxHeight: '34vh', overflow: 'auto', marginTop: 10 }}>
+                          <table><thead><tr><th>Дата</th><th>Кто</th><th>Загрузка</th><th>Задачи</th></tr></thead><tbody>
+                            {dayRows.map((c, i) => (
+                              <tr key={i}><td style={{ whiteSpace: 'nowrap' }}>{ru(c.date)}</td><td>{tidy(c.name)}</td>
+                                <td><span className="tag crit">{Number(c.units || 0).toFixed(2)} / {c.capacity}</span></td>
+                                <td className="muted">{tidy(Array.isArray(c.tasks) ? c.tasks.map(clean).join('; ') : c.tasks)}</td></tr>
+                            ))}
+                          </tbody></table>
+                        </div>
+                      )}
+                    </>
+                  ) : <div className="empty"><b>Перегрузок нет</b>Загрузка исполнителей укладывается в ёмкость по всему проекту.</div>}
+                </div>
               </div>
-            </div>
+            </>
           )}
 
           {tab === 'fields' && (
@@ -694,9 +771,9 @@ export default function App() {
                 <ul className="list">
                   <li><b>Расчётное начало</b> = максимум из планового начала и ограничений предшественников.</li>
                   <li><b>FS</b>: финиш предшественника + лаг + 1 рабочий день. <b>SS</b>: его старт + лаг. <b>FF/SF</b>: финиш/старт + лаг − длительность.</li>
-                  <li><b>Окончание</b> = начало + длительность в рабочих днях (сб и вс пропускаются).</li>
-                  <li><b>С учётом людей</b> задачи одного исполнителя разносятся во времени — отсюда сдвиг относительно CPM.</li>
-                  <li>Иерархия дерева на даты не влияет: она только группирует задачи.</li>
+                  <li><b>Окончание</b> = начало + длительность в рабочих днях.</li>
+                  <li><b>С учётом людей</b> задачи одного исполнителя разносятся во времени.</li>
+                  <li>Справочник ответственных и задачи пишутся в общую базу — «Управление проектами» видит те же данные.</li>
                 </ul>
               </div>
             </div>
@@ -735,14 +812,11 @@ export default function App() {
                   <div className="r"><span className="k">Длительность</span><span className="v">{breakdown.dur} раб. дн.</span></div>
                   <div className="r"><span className="k">Расчётное окончание</span><span className="v hi">{ru(breakdown.ef)}</span></div>
                   {breakdown.levShift > 0 && <div className="r"><span className="k">Сдвиг выравниванием людей</span><span className="v warnv">+{breakdown.levShift} раб. дн.</span></div>}
-                  <div className="formula">
-                    <b>ES</b> = max(план{breakdown.preds.length ? ', предшественники' : ''}) · <b>EF</b> = ES + длительность (раб. дни)<br />
-                    FS: финиш + лаг + 1 · SS: старт + лаг · FF/SF: финиш/старт + лаг − длительность
-                  </div>
+                  <div className="formula"><b>ES</b> = max(план{breakdown.preds.length ? ', предшественники' : ''}) · <b>EF</b> = ES + длительность (раб. дни)<br />FS: финиш + лаг + 1 · SS: старт + лаг · FF/SF: финиш/старт + лаг − длительность</div>
                   {breakdown.driver && breakdown.es && breakdown.planStart && t0(breakdown.es) > t0(breakdown.planStart) ? (
-                    <div className="shift">Начало сдвинуто с {ru(breakdown.planStart)} на {ru(breakdown.es)} — ограничение: {breakdown.driver.why}. Отключите «Учитывать предшественников», чтобы увидеть расчёт от плановой даты.</div>
+                    <div className="shift">Начало сдвинуто с {ru(breakdown.planStart)} на {ru(breakdown.es)} — ограничение: {breakdown.driver.why}.</div>
                   ) : (
-                    <div className="shift ok">Расчёт стартует от плановой даты {ru(breakdown.planStart)} — предшественники не сдвигают начало.</div>
+                    <div className="shift ok">Расчёт стартует от плановой даты {ru(breakdown.planStart)}.</div>
                   )}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 7, marginTop: 11 }}>
                     <Sw on={calc.preds} set={(v) => setCalc({ ...calc, preds: v })}>Учитывать предшественников</Sw>
@@ -753,9 +827,7 @@ export default function App() {
                     <label>Длительность для сценария: {breakdown.dur} раб. дн.</label>
                     <input className="rng" type="range" min="1" max="180" value={breakdown.dur} onChange={(e) => setCalc({ ...calc, dur: +e.target.value })} />
                   </div>
-                  <div className="r" style={{ borderTop: '1px solid var(--line)', paddingTop: 8 }}>
-                    <span className="k">Ваш сценарий</span><span className="v hi">{ru(breakdown.es)} → {ru(breakdown.ef)}</span>
-                  </div>
+                  <div className="r" style={{ borderTop: '1px solid var(--line)', paddingTop: 8 }}><span className="k">Ваш сценарий</span><span className="v hi">{ru(breakdown.es)} → {ru(breakdown.ef)}</span></div>
                   {calc.dur != null && <button className="btn sm" style={{ marginTop: 8 }} onClick={() => setCalc({ ...calc, dur: null })}>Вернуть исходную длительность</button>}
                 </div>
               )}
@@ -799,9 +871,7 @@ export default function App() {
                 <button className="btn sm" disabled={!parentOf(selNode)} onClick={() => reparent(selNode.id, null)}>Сделать корневой</button>
                 <button className="btn sm" onClick={() => { expandPath(selNode.id); reveal(selNode.id); }}>Показать в дереве</button>
               </div>
-              <div className="muted" style={{ marginTop: 8 }}>
-                {parentOf(selNode) ? 'Сейчас входит в «' + clean(parentOf(selNode).name) + '».' : 'Сейчас корневая задача — видна на верхнем уровне дерева.'} Иерархия не влияет на расчёт дат.
-              </div>
+              <div className="muted" style={{ marginTop: 8 }}>{parentOf(selNode) ? 'Сейчас входит в «' + clean(parentOf(selNode).name) + '».' : 'Сейчас корневая задача.'} Иерархия не влияет на расчёт дат.</div>
             </Sec>
 
             <Sec id="deps" title="Зависимости" count={allLinks.filter((l) => l.succ_id === selNode.id).length}>
@@ -827,29 +897,24 @@ export default function App() {
         <div className="backdrop" onClick={(e) => { if (e.target === e.currentTarget) setModal(null); }}>
           <div className="modal">
             <h2>Справочник ответственных</h2>
-            <div className="sub">Записи хранятся в таблице responsibles общей базы — их видит и «Управление проектами».</div>
-            <div className="two">
-              <div className="fld"><label>ФИО</label><input className="inp" value={respForm.name} onChange={(e) => setRespForm({ ...respForm, name: e.target.value })} placeholder="Коваль В.К." /></div>
-              <div className="fld"><label>Должность</label><input className="inp" value={respForm.position} onChange={(e) => setRespForm({ ...respForm, position: e.target.value })} placeholder="Конструктор" /></div>
-              <div className="fld"><label>E-mail</label><input className="inp" value={respForm.email} onChange={(e) => setRespForm({ ...respForm, email: e.target.value })} /></div>
-              <div className="fld"><label>Телефон</label><input className="inp" value={respForm.phone} onChange={(e) => setRespForm({ ...respForm, phone: e.target.value })} /></div>
-            </div>
-            <div className="drow"><button className="btn primary" onClick={saveResp}>{respForm.id ? 'Сохранить изменения' : 'Добавить'}</button>
-              {respForm.id && <button className="btn" onClick={() => setRespForm({ id: null, name: '', position: '', email: '', phone: '' })}>Новая запись</button>}</div>
+            <div className="sub">Таблица responsibles общей базы «{cfg.basa_dir}». Переименование автоматически обновляет назначения в задачах.</div>
+            {respErr && <div className="ribbon err">Ошибка: {respErr}<button className="x" onClick={() => setRespErr('')}>×</button></div>}
+            <RespEditor />
             <div className="sec">
               <h4>Все ответственные ({resps.length})</h4>
-              <table><thead><tr><th>ФИО</th><th>Должность</th><th>Контакты</th><th></th></tr></thead><tbody>
+              <table><thead><tr><th>ФИО</th><th>Должность</th><th>Контакты</th><th>Задач</th><th></th></tr></thead><tbody>
                 {resps.map((r) => (
                   <tr key={r.id} className={respForm.id === r.id ? 'on' : ''}>
                     <td style={{ color: '#e9f0fa' }}>{r.name}</td><td>{r.position || '—'}</td>
                     <td className="muted">{[r.email, r.phone].filter(Boolean).join(' · ') || '—'}</td>
+                    <td><span className={'tag ' + (r.tasks ? 'done' : '')}>{r.tasks}</span></td>
                     <td style={{ whiteSpace: 'nowrap' }}>
                       <button className="btn sm" onClick={() => setRespForm({ id: r.id, name: r.name, position: r.position || '', email: r.email || '', phone: r.phone || '' })}>Изменить</button>{' '}
                       <button className="btn sm danger" onClick={() => delResp(r)}>Удалить</button>
                     </td>
                   </tr>
                 ))}
-                {!resps.length && <tr><td colSpan="4" className="muted">Пока пусто.</td></tr>}
+                {!resps.length && <tr><td colSpan="5" className="muted">Пока пусто — нажмите «Импорт из задач».</td></tr>}
               </tbody></table>
             </div>
             <div className="foot"><button className="btn" onClick={() => setModal(null)}>Закрыть</button></div>
@@ -894,7 +959,7 @@ export default function App() {
                   {LINKS.map(([k, v]) => <option key={k} value={k}>{k} · {v}</option>)}</select></div>
               </div>
               <div className="fld" style={{ maxWidth: 200 }}><label>Лаг, дней</label><input className="inp" type="number" disabled={taskForm.link_type === 'NONE'} value={taskForm.link_type === 'NONE' ? 0 : taskForm.lag} onChange={(e) => setTaskForm({ ...taskForm, lag: +e.target.value })} /></div>
-              {taskForm.link_type === 'NONE' && <div className="hint">«Нет связи» — запись сохранится в базе, но расчёт дат не изменится.</div>}
+              {taskForm.link_type === 'NONE' && <div className="hint">«Нет связи» — запись сохранится, но расчёт дат не изменится.</div>}
             </div>
             <div className="foot"><button className="btn" onClick={() => setModal(null)}>Отмена</button><button className="btn primary" onClick={createTask}>Создать задачу</button></div>
           </div>
@@ -921,7 +986,7 @@ export default function App() {
                 {LINKS.map(([k, v]) => <option key={k} value={k}>{k} · {v}</option>)}</select></div>
               <div className="fld"><label>Лаг, дней</label><input className="inp" type="number" disabled={linkForm.type === 'NONE'} value={linkForm.type === 'NONE' ? 0 : linkForm.lag} onChange={(e) => setLinkForm({ ...linkForm, lag: +e.target.value })} /></div>
             </div>
-            <div className="hint">{linkForm.type === 'NONE' ? '«Нет связи» — связь хранится в базе и видна в списке, но на расчёт дат не влияет.' : 'Циклы запрещены: если связь замыкает цепочку, приложение сообщит об этом и не сохранит её.'}</div>
+            <div className="hint">{linkForm.type === 'NONE' ? '«Нет связи» — хранится в базе, но на расчёт дат не влияет.' : 'Циклы запрещены: приложение сообщит, если связь замыкает цепочку.'}</div>
             <div className="foot"><button className="btn" onClick={() => setModal(null)}>Отмена</button><button className="btn primary" onClick={addLink}>Сохранить связь</button></div>
           </div>
         </div>
