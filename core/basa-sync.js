@@ -90,7 +90,11 @@ function computeMerge(local, remote, base) {
     const keys = (KEYS[t] || ['id']).filter((k) => cs.includes(k));
     if (!keys.length || !cs.length) continue;
     const L = readTable(local, t, cs, keys), R = readTable(remote, t, cs, keys);
-    const B = (base && bt.has(t)) ? readTable(base, t, cs, keys) : null;
+    const hasBase = !!(base && bt.has(t));
+    const bcols = hasBase ? new Set(colsOf(base, t)) : null;
+    const cmp = hasBase ? cs.filter((c) => bcols.has(c)) : cs;
+    const bcs = hasBase ? Array.from(new Set(keys.concat(cmp))) : [];
+    const B = (hasBase && bcs.length) ? readTable(base, t, bcs, keys) : null;
     const all = new Set([...L.keys(), ...R.keys()]);
     for (const k of all) {
       const l = L.get(k), r = R.get(k), b = B ? B.get(k) : undefined;
@@ -102,8 +106,8 @@ function computeMerge(local, remote, base) {
         else { conflicts.push({ table: t, key: k }); upsert(tsOf(r) > tsOf(l) ? r : l); }
         continue;
       }
-      const lEqB = (l && b) ? equalRow(l, b, cs) : (!l && !b);
-      const rEqB = (r && b) ? equalRow(r, b, cs) : (!r && !b);
+      const lEqB = (l && b) ? equalRow(l, b, cmp) : (!l && !b);
+      const rEqB = (r && b) ? equalRow(r, b, cmp) : (!r && !b);
       if (lEqB && !rEqB) {
         if (!r) ops.push({ op: 'delete', table: t, keys, key_values: k.split('\u0001') });
         else upsert(r);
