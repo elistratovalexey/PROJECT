@@ -29,5 +29,17 @@
       .badge{font-size:10px;color:#64748b}
     </style>
   </head>
-  <body><div id="root"></div><script type="module" src="/src/main.jsx"></script></body>
+  <body>
+    <div id="root"><div style="padding:16px;font-family:system-ui">Загрузка интерфейса…</div></div>
+    <script>
+      window.addEventListener('error', function (e) {
+        var r = document.getElementById('root');
+        if (!r) return;
+        var msg = (e && (e.message || (e.error && e.error.message))) || 'неизвестная ошибка';
+        var stack = (e && e.error && e.error.stack) || '';
+        r.innerHTML = '<pre style="padding:16px;color:#b91c1c;white-space:pre-wrap">Ошибка интерфейса:\n' + msg + '\n' + stack + '</pre>';
+      });
+    </script>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
 </html>

@@ -101,6 +101,7 @@ app.whenReady().then(async () => {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false }
   });
   win.loadFile(path.join(__dirname, 'ui', 'index.html'));
+  win.webContents.on('did-fail-load', (e, code, desc, url) => console.log('LOAD FAIL', code, desc, url));
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: 'Файл', submenu: [
       { label: 'Синхронизировать сейчас', accelerator: 'CmdOrCtrl+S', click: async () => { try { const r = await api('sync.now'); win.webContents.send('pm:sync', r); } catch (e) { win.webContents.send('pm:error', e.message); } } },

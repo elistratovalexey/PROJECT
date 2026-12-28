@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import * as tree from './tree.js';
 const call = (m, a) => window.pm.invoke(m, a);
-const tree = require('../../core/tree.js');
 const D = 86400000;
 const t0 = (s) => new Date(s + 'T00:00:00Z').getTime();
 
