@@ -72,7 +72,7 @@ export default function App() {
   const ru = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? m[3] + '.' + m[2] + '.' + m[1] : (iso || ''); };
   const doSync = () => run(async () => {
     const r = await call('basa.sync'); setSyncInfo(r);
-    setMsg('Синхронизация: операций ' + r.ops + ', конфликтов ' + r.conflicts + (r.pushed ? ', выгружено' : ', без выгрузки'));
+    setMsg('Синхронизация: принято из облака ' + r.ops + ', конфликтов ' + r.conflicts + (r.pushed ? '; ваши правки выгружены' : '; выгружать нечего'));
     const l = await call('basa.refresh'); setProjects(l.projects);
     const id = pid || (l.projects[0] && l.projects[0].id);
     if (id) { setPid(id); setData(await call('basa.project', { id })); }
@@ -169,7 +169,7 @@ export default function App() {
                 </div>
                 {selNode.agg && selNode.agg.kids > 0 && <p className="muted">В ветке работ: {selNode.agg.count - 1}, средняя готовность {selNode.agg.progress}%</p>}
                 <div className="row">
-                  <button onClick={() => setEdit({ number: selNode.number, patch: { name: selNode.name, responsible: selNode.responsible || '', status: selNode.status || '', progress: selNode.progress || 0, start_plan: ru(selNode.start_plan), duration_qty: selNode.duration_days || 1, duration_unit: 'Рабочие дни' } })}>Изменить</button>
+                  <button onClick={() => setEdit({ number: selNode.number, patch: { name: selNode.raw_name || selNode.name, responsible: selNode.responsible || '', status: selNode.status || '', progress: selNode.progress || 0, start_plan: ru(selNode.start_plan), duration_qty: selNode.duration_days || 1, duration_unit: 'Рабочие дни' } })}>Изменить</button>
                   <button onClick={delWork}>Удалить работу</button>
                   <button onClick={() => setSel(null)}>Закрыть карточку</button>
                 </div>

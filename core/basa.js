@@ -66,6 +66,7 @@ async function readProject(db, id) {
   const tasks = rows.map((r) => ({
     id: 'pf' + r.id,
     name: (r.number ? r.number + '. ' : '') + (r.name || 'Работа'),
+    raw_name: r.name || '',
     stage: stageOf(r.work_type), work_type: r.work_type || '',
     duration_days: durationDays(r.duration_qty, r.duration_unit),
     not_before: parseDate(r.start_plan), progress: Number(r.progress) || 0,
