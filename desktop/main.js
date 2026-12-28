@@ -13,6 +13,7 @@ const basa = require('./core/basa');
 const basaWrite = require('./core/basa-write');
 const basaSyncMod = require('./core/basa-sync');
 const basaFields = require('./core/basa-fields');
+const basaExtra = require('./core/basa-extra');
 const basaResp = require('./core/basa-resp');
 const updater = require('./core/updater');
 
