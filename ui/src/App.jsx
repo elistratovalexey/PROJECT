@@ -70,7 +70,13 @@ export default function App() {
     if (id) { setPid(id); setData(await call('basa.project', { id })); }
   });
   const ru = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? m[3] + '.' + m[2] + '.' + m[1] : (iso || ''); };
-  const doSync = () => run(async () => { const r = await call('basa.sync'); setSyncInfo(r); setMsg('Синхронизация: операций ' + r.ops + ', конфликтов ' + r.conflicts + (r.pushed ? ', выгружено' : ', без выгрузки')); if (pid) setData(await call('basa.project', { id: pid })); });
+  const doSync = () => run(async () => {
+    const r = await call('basa.sync'); setSyncInfo(r);
+    setMsg('Синхронизация: операций ' + r.ops + ', конфликтов ' + r.conflicts + (r.pushed ? ', выгружено' : ', без выгрузки'));
+    const l = await call('basa.refresh'); setProjects(l.projects);
+    const id = pid || (l.projects[0] && l.projects[0].id);
+    if (id) { setPid(id); setData(await call('basa.project', { id })); }
+  });
   const loadFields = () => run(async () => setFields(await call('basa.fields')));
   const addField = () => run(async () => { await call('basa.field.add', nf); setNf({ key: '', label: '', type: 'text', options: '', width: 120 }); await loadFields(); if (pid) setData(await call('basa.project', { id: pid })); });
   const hideField = (id) => run(async () => { await call('basa.field.hide', { id }); await loadFields(); });
