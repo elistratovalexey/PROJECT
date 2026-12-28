@@ -245,7 +245,7 @@ export default function App() {
   return (
     <div className="app">
       <header className="hdr">
-        <div className="brand"><span className="mark" /><div><b>PROJECT<span>MANAGER</span></b><i>v{meta.version || '—'} · производственное планирование</i></div></div>
+        <div className="brand"><span className="mark" /><div><b>PROJECT<span>MANAGER</span></b><i>v{meta.version || '—'} · ядро {String(meta.core_build || '—').slice(0, 16).replace('T', ' ')}</i></div></div>
         <div className="proj">
           <select className="sel" value={pid} onChange={(e) => open(e.target.value)}>
             {!projects.length && <option value="">— проекты не загружены —</option>}

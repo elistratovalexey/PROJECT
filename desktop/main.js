@@ -163,9 +163,19 @@ app.whenReady().then(async () => {
     basaRefresh, basaSync, basaProject,
     basaWrite: basaWriteOp, basaFields: basaFieldsOp, basaResp: basaRespOp, updateInstall
   });
-  ipcMain.handle('pm', async (e, method, args) => {
-    try { return await api(method, args); }
-    catch (err) { throw new Error(err && err.message ? err.message : String(err)); }
+  ipcMain.removeHandler('pm');
+  ipcMain.handle('pm', async (e, msg) => {
+    const payload = (typeof msg === 'string') ? { method: msg, args: {} } : (msg || {});
+    const method = payload.method || payload.name || payload.cmd;
+    const args = payload.args || payload.payload || payload.data || {};
+    try {
+      const data = await api(method, args);
+      if (method === 'settings.set') await autoSync();
+      return { ok: true, data };
+    } catch (err) {
+      console.log('IPC FAIL:', String(method), err && err.message);
+      return { ok: false, error: (err && err.message) || String(err), method: String(method) };
+    }
   });
   buildMenu();
   await createWindow();
