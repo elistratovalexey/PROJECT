@@ -8,26 +8,51 @@ const repo = require('./core/repo');
 const zlib = require('zlib');
 const Database = require('better-sqlite3');
 const basa = require('./core/basa');
+const basaWrite = require('./core/basa-write');
+const basaSyncMod = require('./core/basa-sync');
+const basaFields = require('./core/basa-fields');
 const updater = require('./core/updater');
 let basaDb = null;
 function basaDriver() {
   if (!basaDb) throw new Error('База проектов не загружена — нажмите «Обновить из облака»');
-  return { async all(sql, p) { return basaDb.prepare(sql).all(p || []); } };
+  return { async all(sql, p) { return basaDb.prepare(sql).all(p || []); }, async run(sql, p) { return basaDb.prepare(sql).run(p || []); }, async exec(sql) { return basaDb.exec(sql); } };
 }
-async function basaRefresh() {
+function basaDir() { return path.join(app.getPath('userData'), 'basa'); }
+async function basaOpts() {
   const s = await api('settings.get'); const sec = getSecret();
   if (!s.sync_user || !sec) throw new Error('Заполните логин и пароль облака в настройках');
-  const dav = createWebDAV({ user: s.sync_user, pass: sec, root: s.basa_dir || 'BasaProject' });
-  const gz = await dav.getBinary('projects.db.gz');
-  const raw = zlib.gunzipSync(Buffer.from(gz));
-  const file = path.join(app.getPath('userData'), 'basa_projects.db');
+  return { dir: basaDir(), user: s.sync_user, pass: sec, root: s.basa_dir || 'BasaProject', device: s.device_name || require('os').hostname() };
+}
+async function basaRefresh() {
+  const o = await basaOpts();
+  const file = await basaSyncMod.ensureLocal(o);
   if (basaDb) { basaDb.close(); basaDb = null; }
-  fs.writeFileSync(file, raw);
-  basaDb = new Database(file, { readonly: true, fileMustExist: true });
+  basaDb = new Database(file);
   const projects = await basa.listProjects(basaDriver());
-  return { projects, size: raw.length, fetched: new Date().toISOString() };
+  return { projects, size: fs.statSync(file).size, fetched: new Date().toISOString() };
+}
+async function basaSync() {
+  const o = await basaOpts();
+  if (basaDb) { basaDb.close(); basaDb = null; }
+  const r = await basaSyncMod.sync(o);
+  basaDb = new Database(path.join(basaDir(), 'local.db'));
+  return r;
 }
 async function basaProject(id) { return basa.readProject(basaDriver(), id); }
+async function basaWriteOp(kind, args) {
+  const drv = basaDriver();
+  const pid = Number(String(args.project).replace(/^basa/, ''));
+  const dev = (await api('settings.get')).device_name || 'ProjectManager';
+  if (kind === 'update') return basaWrite.updateWork(drv, pid, Number(args.number), args.patch || {}, dev);
+  return basaWrite.deleteWork(drv, pid, Number(args.number), dev);
+}
+async function basaFieldsOp(kind, args) {
+  const drv = basaDriver();
+  const dev = (await api('settings.get')).device_name || 'ProjectManager';
+  if (kind === 'list') return basaFields.list(drv);
+  if (kind === 'add') return basaFields.add(drv, args || {}, dev);
+  return basaFields.hide(drv, args.id);
+}
 async function updateInstall(info) {
   const a = updater.pickAsset(info.assets || [], process.platform);
   if (!a) throw new Error('В релизе нет файла для этой системы');
@@ -88,7 +113,7 @@ app.whenReady().then(async () => {
   fs.mkdirSync(app.getPath('userData'), { recursive: true });
   driver = drv.open(path.join(app.getPath('userData'), 'projects.db'));
   await repo.init(driver);
-  api = createApi({ driver, version: app.getVersion(), platform: 'desktop', getSecret, setSecret, makeStorage, basaRefresh, basaProject, updateInstall });
+  api = createApi({ driver, version: app.getVersion(), platform: 'desktop', getSecret, setSecret, makeStorage, basaRefresh, basaProject, updateInstall, basaWrite: basaWriteOp, basaSync, basaFields: basaFieldsOp });
   ipcMain.handle('pm', async (e, msg) => {
     try {
       const data = await api(msg.method, msg.args);

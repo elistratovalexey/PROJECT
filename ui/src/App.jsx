@@ -49,6 +49,10 @@ export default function App() {
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
+  const [syncInfo, setSyncInfo] = useState(null);
+  const [fields, setFields] = useState([]);
+  const [nf, setNf] = useState({ key: '', label: '', type: 'text', options: '', width: 120 });
+  const [edit, setEdit] = useState(null);
 
   const run = async (fn) => { setBusy(true); setErr(''); try { await fn(); } catch (e) { setErr(e.message); } finally { setBusy(false); } };
   const persist = async () => {
@@ -65,6 +69,13 @@ export default function App() {
     const id = pid || (r.projects[0] && r.projects[0].id);
     if (id) { setPid(id); setData(await call('basa.project', { id })); }
   });
+  const ru = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? m[3] + '.' + m[2] + '.' + m[1] : (iso || ''); };
+  const doSync = () => run(async () => { const r = await call('basa.sync'); setSyncInfo(r); setMsg('Синхронизация: операций ' + r.ops + ', конфликтов ' + r.conflicts + (r.pushed ? ', выгружено' : ', без выгрузки')); if (pid) setData(await call('basa.project', { id: pid })); });
+  const loadFields = () => run(async () => setFields(await call('basa.fields')));
+  const addField = () => run(async () => { await call('basa.field.add', nf); setNf({ key: '', label: '', type: 'text', options: '', width: 120 }); await loadFields(); if (pid) setData(await call('basa.project', { id: pid })); });
+  const hideField = (id) => run(async () => { await call('basa.field.hide', { id }); await loadFields(); });
+  const saveWork = () => run(async () => { await call('basa.update', { project: pid, number: edit.number, patch: edit.patch }); setData(await call('basa.project', { id: pid })); setEdit(null); setMsg('Работа сохранена локально. Нажмите «Синхронизировать».'); });
+  const delWork = () => run(async () => { await call('basa.delete', { project: pid, number: selNode.number }); setData(await call('basa.project', { id: pid })); setSel(null); });
   const open = (id) => run(async () => { setPid(id); setSel(null); setCollapsed(new Set()); setData(await call('basa.project', { id })); });
 
   useEffect(() => { run(async () => { setMeta(await call('meta')); setCfg(await call('settings.get')); }); }, []);
@@ -89,8 +100,9 @@ export default function App() {
           {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
         <button className="primary" onClick={refresh} disabled={busy}>Обновить из облака</button>
+        <button onClick={doSync} disabled={busy}>Синхронизировать</button>
         <button onClick={() => run(async () => setUpd(await call('update.check')))}>Обновление через GitHub</button>
-        {[['plan', 'План и сроки'], ['works', 'Работы'], ['people', 'Люди'], ['settings', 'Настройки']].map(([k, t]) => (
+        {[['plan', 'План и сроки'], ['works', 'Работы'], ['people', 'Люди'], ['fields', 'Поля'], ['settings', 'Настройки']].map(([k, t]) => (
           <button key={k} className={tab === k ? 'primary' : ''} onClick={() => setTab(k)}>{t}</button>
         ))}
       </header>
@@ -150,7 +162,26 @@ export default function App() {
                   {selNode.slack !== undefined && <span className={selNode.critical ? 'crit' : 'ok'}>Резерв: {selNode.slack} дн.</span>}
                 </div>
                 {selNode.agg && selNode.agg.kids > 0 && <p className="muted">В ветке работ: {selNode.agg.count - 1}, средняя готовность {selNode.agg.progress}%</p>}
-                <button onClick={() => setSel(null)}>Закрыть карточку</button>
+                <div className="row">
+                  <button onClick={() => setEdit({ number: selNode.number, patch: { name: selNode.name, responsible: selNode.responsible || '', status: selNode.status || '', progress: selNode.progress || 0, start_plan: ru(selNode.start_plan), duration_qty: selNode.duration_days || 1, duration_unit: 'Рабочие дни' } })}>Изменить</button>
+                  <button onClick={delWork}>Удалить работу</button>
+                  <button onClick={() => setSel(null)}>Закрыть карточку</button>
+                </div>
+                {edit && edit.number === selNode.number && (
+                  <div className="row">
+                    <input value={edit.patch.name} onChange={(e) => setEdit({ ...edit, patch: { ...edit.patch, name: e.target.value } })} placeholder="Наименование" style={{ minWidth: 220 }} />
+                    <input value={edit.patch.responsible} onChange={(e) => setEdit({ ...edit, patch: { ...edit.patch, responsible: e.target.value } })} placeholder="Ответственный" />
+                    <input value={edit.patch.status} onChange={(e) => setEdit({ ...edit, patch: { ...edit.patch, status: e.target.value } })} placeholder="Статус" />
+                    <input type="number" min="0" max="100" value={edit.patch.progress} onChange={(e) => setEdit({ ...edit, patch: { ...edit.patch, progress: Number(e.target.value) } })} style={{ width: 70 }} />
+                    <input value={edit.patch.start_plan} onChange={(e) => setEdit({ ...edit, patch: { ...edit.patch, start_plan: e.target.value } })} placeholder="ДД.ММ.ГГГГ" style={{ width: 110 }} />
+                    <input type="number" min="0" value={edit.patch.duration_qty} onChange={(e) => setEdit({ ...edit, patch: { ...edit.patch, duration_qty: Number(e.target.value) } })} style={{ width: 70 }} />
+                    <select value={edit.patch.duration_unit} onChange={(e) => setEdit({ ...edit, patch: { ...edit.patch, duration_unit: e.target.value } })}>
+                      <option>Календарные дни</option><option>Рабочие дни</option><option>Недели</option>
+                    </select>
+                    <button className="primary" onClick={saveWork}>Сохранить</button>
+                    <button onClick={() => setEdit(null)}>Отмена</button>
+                  </div>
+                )}
               </div>
             )}
 
@@ -202,6 +233,31 @@ export default function App() {
               </>
             )}
 
+            {tab === 'fields' && (
+              <div className="card">
+                <b>Пользовательские поля</b>
+                <div className="row"><button onClick={loadFields}>Показать поля</button></div>
+                <table><thead><tr><th>Ключ</th><th>Название</th><th>Тип</th><th>Видимо</th><th></th></tr></thead><tbody>
+                  {fields.map((f) => (
+                    <tr key={f.id}><td>{f.key}</td><td>{f.label}</td><td>{f.type}</td><td>{f.visible ? 'да' : 'нет'}</td>
+                      <td>{f.visible ? <button onClick={() => hideField(f.id)}>Скрыть</button> : null}</td></tr>
+                  ))}
+                </tbody></table>
+                <div className="row" style={{ marginTop: 8 }}>
+                  <input placeholder="ключ (латиница)" value={nf.key} onChange={(e) => setNf({ ...nf, key: e.target.value })} />
+                  <input placeholder="Название по-русски" value={nf.label} onChange={(e) => setNf({ ...nf, label: e.target.value })} style={{ minWidth: 200 }} />
+                  <select value={nf.type} onChange={(e) => setNf({ ...nf, type: e.target.value })}>
+                    <option value="text">текст</option><option value="int">целое</option><option value="float">число</option>
+                    <option value="date">дата</option><option value="bool">да/нет</option><option value="list">список</option>
+                  </select>
+                  {nf.type === 'list' && <input placeholder='["Вариант 1","Вариант 2"]' value={nf.options} onChange={(e) => setNf({ ...nf, options: e.target.value })} style={{ minWidth: 200 }} />}
+                  <input type="number" value={nf.width} onChange={(e) => setNf({ ...nf, width: Number(e.target.value) })} style={{ width: 80 }} />
+                  <button className="primary" onClick={addField}>Создать поле</button>
+                </div>
+                <p className="muted">Поле создаётся в локальной базе и в реестре pm_fields. После «Синхронизировать» оно появится в «Управлении проектами» (колонка создаётся при его запуске).</p>
+                {syncInfo && <p className="muted">Последняя синхронизация: операций {syncInfo.ops}, конфликтов {syncInfo.conflicts}, новых колонок {syncInfo.added.length}, попытка {syncInfo.attempt}</p>}
+              </div>
+            )}
             {tab === 'settings' && (
               <div className="card">
                 <b>Облако Mail</b>

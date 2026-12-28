@@ -120,6 +120,20 @@ function createApi(opts) {
       await repo.setMeta(d, 'sync_status', 'принято ' + r.applied + ', отправлено ' + r.pushed);
       return r;
     }
+    if (method === 'basa.update') {
+      if (!opts.basaWrite) throw new Error('Запись недоступна на этой платформе');
+      return opts.basaWrite('update', args);
+    }
+    if (method === 'basa.delete') {
+      if (!opts.basaWrite) throw new Error('Запись недоступна на этой платформе');
+      return opts.basaWrite('delete', args);
+    }
+    if (method === 'basa.fields') { if (!opts.basaFields) throw new Error('Недоступно'); return opts.basaFields('list', args); }
+    if (method === 'basa.field.add') { if (!opts.basaFields) throw new Error('Недоступно'); return opts.basaFields('add', args); }
+    if (method === 'basa.field.hide') { if (!opts.basaFields) throw new Error('Недоступно'); return opts.basaFields('hide', args); }    if (method === 'basa.sync') {
+      if (!opts.basaSync) throw new Error('Синхронизация недоступна на этой платформе');
+      return opts.basaSync();
+    }
     if (method === 'basa.refresh') {
       if (!opts.basaRefresh) throw new Error('Чтение базы недоступно на этой платформе');
       return opts.basaRefresh();
