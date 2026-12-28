@@ -99,7 +99,7 @@ function computeMerge(local, remote, base) {
     for (const k of all) {
       const l = L.get(k), r = R.get(k), b = B ? B.get(k) : undefined;
       if (l && r && equalRow(l, r, cs)) continue;
-      const upsert = (row) => ops.push({ op: 'upsert', table: t, cols: cs, values: cs.map((c) => row[c]) });
+      const upsert = (row) => ops.push({ op: 'upsert', table: t, cols: cs, keys: keys, values: cs.map((c) => row[c]) });
       if (!B) {
         if (!l) upsert(r);
         else if (!r) upsert(l);
@@ -122,21 +122,52 @@ function computeMerge(local, remote, base) {
   return { ops, conflicts };
 }
 
+const PRIORITY = { projects: 0, responsibles: 0, work_types: 0, work_statuses: 0, subprojects: 0,
+  nomenclature: 0, suppliers: 0, manufacturers: 0, pm_fields: 0, orders: 1, plan_fact: 1,
+  purchase_specifications: 1, specifications: 1, bom_kits: 1, order_items: 3, plan_fact_links: 3,
+  purchase_spec_items: 3, purchase_payments: 3, bom_items: 3, payments: 3, purchases: 2 };
+const prio = (t) => (PRIORITY[t] == null ? 2 : PRIORITY[t]);
+const q = (id) => '"' + String(id).replace(/"/g, '""') + '"';
+
+function upsertRow(db, o) {
+  const cols = o.cols, vals = o.values, keys = o.keys || [];
+  const keyIdx = keys.map((k) => cols.indexOf(k)).filter((i) => i >= 0);
+  const collist = cols.map(q).join(',');
+  const ph = cols.map(() => '?').join(',');
+  if (keyIdx.length === keys.length && keys.length) {
+    const conflict = keys.map(q).join(',');
+    const updates = cols.filter((c) => keys.indexOf(c) < 0).map((c) => q(c) + '=excluded.' + q(c)).join(',');
+    const tail = updates ? ' DO UPDATE SET ' + updates : ' DO NOTHING';
+    try {
+      db.prepare('INSERT INTO ' + q(o.table) + ' (' + collist + ') VALUES (' + ph + ') ON CONFLICT(' + conflict + ')' + tail).run(vals);
+      return;
+    } catch (err) {
+      if (!/ON CONFLICT|no unique|no such|does not match/i.test(String(err && err.message))) throw err;
+    }
+  }
+  if (keyIdx.length) {
+    const where = keys.map((k) => q(k) + '=?').join(' AND ');
+    const kv = keys.map((k) => vals[cols.indexOf(k)]);
+    const r = db.prepare('UPDATE ' + q(o.table) + ' SET ' + cols.map((c) => q(c) + '=?').join(',') + ' WHERE ' + where).run(vals.concat(kv));
+    if (r && r.changes) return;
+  }
+  db.prepare('INSERT INTO ' + q(o.table) + ' (' + collist + ') VALUES (' + ph + ')').run(vals);
+}
+
 function applyOps(db, ops) {
   if (!ops.length) return 0;
   const tx = db.transaction((list) => {
-    for (const o of list) {
-      if (o.op === 'upsert') {
-        db.prepare('INSERT OR REPLACE INTO "' + o.table + '" (' + o.cols.map((c) => '"' + c + '"').join(',') + ') VALUES (' + o.cols.map(() => '?').join(',') + ')').run(o.values);
-      } else {
-        db.prepare('DELETE FROM "' + o.table + '" WHERE ' + o.keys.map((k) => '"' + k + '"=?').join(' AND ')).run(o.key_values);
-      }
+    db.pragma('defer_foreign_keys = ON');
+    const ups = list.filter((o) => o.op === 'upsert').sort((a, b) => prio(a.table) - prio(b.table));
+    const dels = list.filter((o) => o.op === 'delete').sort((a, b) => prio(b.table) - prio(a.table));
+    for (const o of ups) upsertRow(db, o);
+    for (const o of dels) {
+      db.prepare('DELETE FROM ' + q(o.table) + ' WHERE ' + o.keys.map((k) => q(k) + '=?').join(' AND ')).run(o.key_values);
     }
   });
   tx(ops);
   return ops.length;
 }
-
 async function ensureLocal(opts) {
   const dir = opts.dir; fs.mkdirSync(dir, { recursive: true });
   const localPath = path.join(dir, 'local.db');

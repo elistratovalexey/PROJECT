@@ -111,10 +111,8 @@ export default function App() {
     if (!ds) return { rows: [], hidden: 0 };
     const roots = tree.build(merged, { group: view.groupSub });
     const flat = tree.flatten(roots, collapsed, '');
-    const present = new Set(flat.map((r) => r.node.id));
-    const rescued = merged.filter((t) => !present.has(t.id)).map((n) => ({ node: Object.assign({}, n, { children: [], agg: { kids: 0, count: 1, progress: n.progress || 0 } }), depth: 0, kids: false, open: false, rescued: true }));
     let base;
-    if (sort === 'tree') base = flat.concat(rescued);
+    if (sort === 'tree') base = flat.slice();
     else {
       const arr = merged.slice();
       const cmp = { start: (a, b) => String(datesOf(a, view.mode).s || '9').localeCompare(String(datesOf(b, view.mode).s || '9')),
@@ -123,8 +121,16 @@ export default function App() {
         name: (a, b) => clean(a.name).localeCompare(clean(b.name), 'ru') }[sort];
       arr.sort(cmp); base = arr.map((n) => ({ node: n, depth: 0, kids: false, open: false }));
     }
-    const shown = base.filter((r) => r.kids || pass(r.node) || r.rescued);
-    return { rows: shown, hidden: Math.max(0, merged.length - shown.filter((r) => !r.kids).length) };
+    const shown = base.filter((r) => r.kids || pass(r.node));
+    const seen = new Set(shown.filter((r) => !r.kids).map((r) => r.node.id));
+    const rescued = [];
+    merged.forEach((n) => { if (!seen.has(n.id)) { seen.add(n.id);
+      rescued.push({ node: Object.assign({}, n, { children: [], agg: { kids: 0, count: 1, progress: n.progress || 0 } }), depth: 0, kids: false, open: false, rescued: true }); } });
+    const all = shown.concat(rescued);
+    const dedup = []; const ids = new Set();
+    all.forEach((r) => { const k = r.node.id; if (!ids.has(k)) { ids.add(k); dedup.push(r); } });
+    const shownTaskCount = dedup.filter((r) => !r.kids).length;
+    return { rows: dedup, hidden: Math.max(0, merged.length - shownTaskCount) };
   }, [ds, merged, collapsed, query, filter, sort, view.showDone, view.critOnly, view.mode, view.groupSub]);
   const rows = treeData.rows;
   const selNode = useMemo(() => merged.find((t) => t.id === sel) || null, [merged, sel]);
@@ -135,7 +141,7 @@ export default function App() {
   const expandPath = (id) => setCollapsed((c) => { const n = new Set(c); ancestorsOf(id).forEach((a) => n.delete(a)); return n; });
   const toggle = (id) => { const c = new Set(collapsed); c.has(id) ? c.delete(id) : c.add(id); setCollapsed(c); };
   const pick = (id) => { setSel(id); setEdit(null); expandPath(id); reveal(id); };
-  const showEverything = () => { setFilter('all'); setQuery(''); setSort('tree'); setCollapsed(new Set()); setView((v) => ({ ...v, showDone: true, critOnly: false })); toast({ text: 'Показаны все задачи проекта', tone: 'ok' }); };
+  const showEverything = () => { setFilter('all'); setQuery(''); setSort('tree'); setCollapsed(new Set()); setBulk(new Set()); setView((v) => ({ ...v, showDone: true, critOnly: false, groupSub: false })); toast({ text: 'Показаны все задачи: ' + (ds ? ds.tasks.length : 0), tone: 'ok' }); };
   const uniq = (k) => Array.from(new Set(merged.map((t) => t[k]).filter(Boolean))).sort((a, b) => String(a).localeCompare(String(b), 'ru'));
   const respNames = Array.from(new Set([...resps.map((r) => r.name), ...merged.map((t) => t.responsible).filter(Boolean)])).sort((a, b) => String(a).localeCompare(String(b), 'ru'));
   const stats = useMemo(() => { const t = (plan && plan.tasks) || []; const done = t.filter((x) => (x.progress || 0) >= 100).length;
