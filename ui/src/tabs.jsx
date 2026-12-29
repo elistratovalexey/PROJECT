@@ -9,8 +9,8 @@ export function PlanTab({ plan, ds, rows, view, meta, stats, overload, noPeople,
     <>
       <div className="kpis">
         <div className="kpi" style={{ '--k': '#2f7dff' }}><u>{noPeople ? 'Финиш без людей' : 'Финиш с людьми'}</u><b>{ru(noPeople ? plan.finish_cpm : plan.finish_leveled)}</b><s>CPM: {ru(plan.finish_cpm)}</s></div>
-        <div className="kpi" style={{ '--k': plan.deficit_days > 0 ? '#ff4d5e' : '#2fd07a' }}><u>Срок проекта</u><b>{ru(plan.deadline)}</b>
-          <s style={{ color: plan.deficit_days > 0 ? '#ffb3ba' : '#a9f0cb' }}>{plan.deficit_days > 0 ? 'опоздание ' + plan.deficit_days + ' дн.' : 'в срок'}</s></div>
+        <div className="kpi" style={{ '--k': (noPeople && plan.deficit_cpm != null ? plan.deficit_cpm : plan.deficit_days) > 0 ? '#ff4d5e' : '#2fd07a' }}><u>Срок проекта</u><b>{ru(plan.deadline)}</b>
+          <s style={{ color: (noPeople && plan.deficit_cpm != null ? plan.deficit_cpm : plan.deficit_days) > 0 ? '#ffb3ba' : '#a9f0cb' }}>{(noPeople && plan.deficit_cpm != null ? plan.deficit_cpm : plan.deficit_days) > 0 ? 'опоздание ' + (noPeople && plan.deficit_cpm != null ? plan.deficit_cpm : plan.deficit_days) + ' дн.' : 'в срок'}</s></div>
         <div className="kpi" style={{ '--k': '#22d3ee' }}><u>Готовность</u><b>{stats.avg}%</b><s>{stats.done} из {stats.total} завершено</s>
           <div className="prog" style={{ marginTop: 8 }}><i style={{ width: stats.avg + '%' }} /></div></div>
         <div className="kpi" style={{ '--k': '#f7b32b' }}><u>Критический путь</u><b>{stats.crit}</b><s>задач без резерва</s></div>
@@ -33,7 +33,8 @@ export function PlanTab({ plan, ds, rows, view, meta, stats, overload, noPeople,
           </tbody></table></div>
         <div className="card"><h3>Рекомендации</h3>
           <ul className="list">{(plan.suggestions || []).map((x, i) => <li key={i}>{tidy(x)}</li>)}</ul>
-          <p className="muted">Источник: {ds ? ds.source : '—'}</p></div>
+          <p className="muted">Источник: {ds ? ds.source : '—'}</p>
+          {plan.explain && <p className="muted">{plan.explain}</p>}</div>
       </div>
     </>
   );

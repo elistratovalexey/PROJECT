@@ -204,7 +204,7 @@ export default function App() {
                 <Text style={s.h2}>{plan.project.name}</Text>
                 <Text style={s.small}>Финиш с учётом людей: {plan.finish_leveled}</Text>
                 <Text style={s.small}>Срок: {plan.deadline}</Text>
-                <Text style={plan.deficit_days > 0 ? s.bad : s.good}>{plan.deficit_days > 0 ? 'Опоздание ' + plan.deficit_days + ' дн.' : 'В срок'}</Text>
+                <Text style={(noPeople && plan.deficit_cpm != null ? plan.deficit_cpm : plan.deficit_days) > 0 ? s.bad : s.good}>{(noPeople && plan.deficit_cpm != null ? plan.deficit_cpm : plan.deficit_days) > 0 ? 'Опоздание ' + (noPeople && plan.deficit_cpm != null ? plan.deficit_cpm : plan.deficit_days) + ' дн.' : 'В срок'}</Text>
               </View>
               <View style={s.card}>
                 <Text style={s.h2}>График</Text>

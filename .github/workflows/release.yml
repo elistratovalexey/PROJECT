@@ -48,6 +48,7 @@ jobs:
           cd core
           for f in *.js; do node --check "$f"; done
           node selftest.js
+          node selftest-plan.js
           node selftest-sync.js
   desktop:
     needs: [prepare, test]
