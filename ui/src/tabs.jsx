@@ -41,7 +41,7 @@ export function PlanTab({ plan, ds, rows, view, meta, stats, overload, noPeople,
 
 export function WorksTab({ ds, rows, bulk, setBulk, bulkDone, showEverything, openTask, sel, pick, parentOf, view }) {
   if (!ds) return null;
-  const flat = rows.filter((r) => !r.kids);
+  const flat = rows.filter((r) => !r.node.group);
   return (
     <>
       {bulk.size > 0 && <div className="bulk">Выбрано: {bulk.size}

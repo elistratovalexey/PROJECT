@@ -65,7 +65,7 @@ export default function App() {
     try { st = await call('settings.get'); setCfg(st); } catch (e) { setErr('Настройки: ' + e.message); }
     try { await loadResps(); } catch (e) { /* справочник подтянется позже */ }
     if (st && st.sync_user && st.has_secret) {
-      try { await call('basa.sync'); } catch (e) { setMsg('Синхронизация при старте: ' + e.message); }
+      try { await call('basa.sync'); } catch (e) { toast({ text: 'Автосинхронизация: ' + e.message, tone: 'warn' }); }
       try {
         const l = await call('basa.refresh'); setProjects(l.projects);
         if (l.projects.length) { const id = l.projects[0].id; setPid(id); setData(await call('basa.project', { id })); }
@@ -109,10 +109,15 @@ export default function App() {
   };
   const treeData = useMemo(() => {
     if (!ds) return { rows: [], hidden: 0 };
+    const byId = new Map(merged.map((t) => [t.id, t]));
+    const anc = (id) => { const out = []; let cur = byId.get(id); let g = 0; while (cur && cur.parent_id && g++ < 80) { out.push(cur.parent_id); cur = byId.get(cur.parent_id); } return out; };
     const roots = tree.build(merged, { group: view.groupSub });
     const flat = tree.flatten(roots, collapsed, '');
+    const structural = new Set(flat.map((r) => r.node.id));
+    const rescued = merged.filter((t) => !structural.has(t.id)).map((n) => ({ node: Object.assign({}, n, { children: [], agg: { kids: 0, count: 1, progress: n.progress || 0 } }), depth: 0, kids: false, open: false, rescued: true }));
+    const rescuedIds = new Set(rescued.map((r) => r.node.id));
     let base;
-    if (sort === 'tree') base = flat.slice();
+    if (sort === 'tree') base = flat.concat(rescued);
     else {
       const arr = merged.slice();
       const cmp = { start: (a, b) => String(datesOf(a, view.mode).s || '9').localeCompare(String(datesOf(b, view.mode).s || '9')),
@@ -121,16 +126,14 @@ export default function App() {
         name: (a, b) => clean(a.name).localeCompare(clean(b.name), 'ru') }[sort];
       arr.sort(cmp); base = arr.map((n) => ({ node: n, depth: 0, kids: false, open: false }));
     }
-    const shown = base.filter((r) => r.kids || pass(r.node));
-    const seen = new Set(shown.filter((r) => !r.kids).map((r) => r.node.id));
-    const rescued = [];
-    merged.forEach((n) => { if (!seen.has(n.id)) { seen.add(n.id);
-      rescued.push({ node: Object.assign({}, n, { children: [], agg: { kids: 0, count: 1, progress: n.progress || 0 } }), depth: 0, kids: false, open: false, rescued: true }); } });
-    const all = shown.concat(rescued);
-    const dedup = []; const ids = new Set();
-    all.forEach((r) => { const k = r.node.id; if (!ids.has(k)) { ids.add(k); dedup.push(r); } });
-    const shownTaskCount = dedup.filter((r) => !r.kids).length;
-    return { rows: dedup, hidden: Math.max(0, merged.length - shownTaskCount) };
+    const passing = new Set(merged.filter((t) => pass(t) || rescuedIds.has(t.id)).map((t) => t.id));
+    const keep = new Set(passing);
+    passing.forEach((id) => anc(id).forEach((a) => keep.add(a)));
+    const groupVisible = (g) => merged.some((t) => t.subproject && ('grp:' + t.subproject) === g.id && keep.has(t.id));
+    const shown = base.filter((r) => (r.node.group ? groupVisible(r.node) : keep.has(r.node.id)));
+    const dedup = []; const seen = new Set();
+    shown.forEach((r) => { if (!seen.has(r.node.id)) { seen.add(r.node.id); dedup.push(r); } });
+    return { rows: dedup, hidden: merged.filter((t) => !passing.has(t.id)).length };
   }, [ds, merged, collapsed, query, filter, sort, view.showDone, view.critOnly, view.mode, view.groupSub]);
   const rows = treeData.rows;
   const selNode = useMemo(() => merged.find((t) => t.id === sel) || null, [merged, sel]);
@@ -236,7 +239,7 @@ export default function App() {
   const checkUpdate = () => run(async () => setUpd(await call('update.check')));
   const installUpdate = () => run(async () => { const r = await call('update.install', upd); toast({ text: r.message, tone: 'ok' }); });
   const exportCsv = () => { if (!ds) return; const head = '№;Задача;Вид;Подпроект;Ответственный;План начало;План конец;Расчёт начало;Расчёт конец;Дни;Готовность;Статус;Резерв;Входит в';
-    const body = rows.filter((r) => !r.kids).map(({ node: t }) => { const p = parentOf(t); const d = datesOf(t, view.mode);
+    const body = rows.filter((r) => !r.node.group).map(({ node: t }) => { const p = parentOf(t); const d = datesOf(t, view.mode);
       return [t.number, clean(t.name), t.work_type || '', t.subproject || '', t.responsible || '', ru(t.start_plan), ru(t.end_plan), ru(d.s), ru(d.e), t.duration_days || '', t.progress || 0, t.status || '', t.slack == null ? '' : t.slack, p ? clean(p.name) : ''].join(';'); });
     download('works.csv', '\ufeff' + [head].concat(body).join('\n'), 'text/csv;charset=utf-8'); toast({ text: 'Выгружено строк: ' + body.length, tone: 'ok' }); };
   const exportSvg = () => { if (!ganttRef.current) return; download('gantt.svg', new XMLSerializer().serializeToString(ganttRef.current), 'image/svg+xml'); toast({ text: 'Диаграмма сохранена', tone: 'ok' }); };
@@ -339,15 +342,13 @@ export default function App() {
             onDragOver={(e) => { if (dragId) { e.preventDefault(); setRootDrop(true); } }}
             onDragLeave={() => setRootDrop(false)}
             onDrop={(e) => { e.preventDefault(); const src = dragId; setDragId(null); setRootDrop(false); if (src) reparent(src, null); }}>
-            <span>Задач: {ds ? ds.tasks.length : 0} · показано: {rows.filter((r) => !r.kids).length}</span><span className="muted">сюда — в корень</span>
+            <span>Задач: {ds ? ds.tasks.length : 0} · показано: {rows.filter((r) => !r.node.group).length}</span><span className="muted">сюда — в корень</span>
           </div>
         </aside>
 
         <main className="main">
           {err && <div className="ribbon err">Ошибка: {err}<button className="x" onClick={() => setErr('')}>×</button></div>}
           {msg && <div className="ribbon ok">{msg}<button className="x" onClick={() => setMsg('')}>×</button></div>}
-          {noPeople && <div className="ribbon warn">Режим «Не учитывать людей»: даты считаются только по плану и зависимостям.
-            <span className="sp"><button className="btn sm" onClick={() => setPeople(100)}>Вернуть учёт людей</button></span></div>}
           {upd && <div className="ribbon warn">Обновление: установлено {upd.current}, в релизе {upd.version} — {upd.has_update ? 'доступна новая версия' : 'версия актуальна'}
             {upd.has_update && <button className="btn sm cyan" style={{ marginLeft: 10 }} onClick={installUpdate}>Скачать</button>}
             <button className="x" onClick={() => setUpd(null)}>×</button></div>}

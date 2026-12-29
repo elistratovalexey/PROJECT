@@ -67,6 +67,7 @@ async function basaRefresh() {
   const file = await basaSyncMod.ensureLocal(o);
   if (basaDb) { try { basaDb.close(); } catch (e) {} basaDb = null; }
   basaDb = new Database(file);
+  basaDb.pragma('foreign_keys = OFF');
   await basaResp.ensure(basaDriver());
   const projects = await basa.listProjects(basaDriver());
   return { projects, size: fs.statSync(file).size, fetched: new Date().toISOString() };
@@ -76,6 +77,7 @@ async function basaSync() {
   if (basaDb) { try { basaDb.close(); } catch (e) {} basaDb = null; }
   const r = await basaSyncMod.sync(o);
   basaDb = new Database(path.join(basaDir(), 'local.db'));
+  basaDb.pragma('foreign_keys = OFF');
   await basaResp.ensure(basaDriver());
   return r;
 }

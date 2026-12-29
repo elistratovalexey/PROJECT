@@ -156,6 +156,7 @@ function upsertRow(db, o) {
 
 function applyOps(db, ops) {
   if (!ops.length) return 0;
+  try { db.pragma('foreign_keys = OFF'); } catch (e) {}
   const tx = db.transaction((list) => {
     db.pragma('defer_foreign_keys = ON');
     const ups = list.filter((o) => o.op === 'upsert').sort((a, b) => prio(a.table) - prio(b.table));
@@ -212,6 +213,7 @@ async function sync(opts) {
           else throw new Error('Нет ни локальной, ни облачной базы');
         }
         const local = new Database(localPath);
+        local.pragma('foreign_keys = OFF');
         const remote = fs.existsSync(remotePath) ? new Database(remotePath, { readonly: true }) : null;
         const base = fs.existsSync(basePath) ? new Database(basePath, { readonly: true }) : null;
         let ops = [], conflicts = [], added = [];
