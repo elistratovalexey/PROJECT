@@ -1,10 +1,18 @@
 {
-  "expo": {
-    "name": "Project Manager",
-    "slug": "project-manager",
-    "version": "2.0.0",
-    "orientation": "default",
-    "android": { "package": "ru.elistratov.projectmanager", "versionCode": 3, "permissions": ["android.permission.INTERNET"] },
-    "extra": {}
-  }
+    "expo":  {
+                 "name":  "Project Manager",
+                 "slug":  "project-manager",
+                 "version":  "3.6.0",
+                 "orientation":  "default",
+                 "android":  {
+                                 "package":  "ru.elistratov.projectmanager",
+                                 "versionCode":  4,
+                                 "permissions":  [
+                                                     "android.permission.INTERNET"
+                                                 ]
+                             },
+                 "extra":  {
+
+                           }
+             }
 }
